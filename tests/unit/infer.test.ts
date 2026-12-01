@@ -1535,6 +1535,27 @@ describe("entry typing", () => {
             ["Focus Power", "Difficult (-10) Willpower test"],
         ]);
         expect(rest.map((e) => e.heading.text)).toEqual(["CINDER WARD"]);
+        // A bare label the entry above prints as a field's is its field line too.
+        const keeper = entry("LAMP KEEPER", [["SPECIAL", "GLOWING"]], ["Keepers"]);
+        const merged = joinFieldHeadings([
+            keeper,
+            entry(
+                "SPECIAL",
+                [
+                    ["Focus Power", "Willpower"],
+                    ["Sustained", "No"],
+                ],
+                ["Keepers", "LAMP KEEPER"],
+            ),
+        ]);
+        expect(merged.map((e) => e.heading.text)).toEqual(["LAMP KEEPER"]);
+        expect(merged[0]?.fields.map(([l]) => l)).toEqual(["SPECIAL", "Focus Power", "Sustained"]);
+        // A bare word the entry above prints as no field heads its own entry.
+        expect(
+            joinFieldHeadings([keeper, entry("EMBERS", [], ["Keepers", "LAMP KEEPER"])]).map(
+                (e) => e.heading.text,
+            ),
+        ).toEqual(["LAMP KEEPER", "EMBERS"]);
         // A heading naming its kind before its name is an entry of its own.
         expect(
             joinFieldHeadings([
@@ -1556,6 +1577,16 @@ describe("entry typing", () => {
                     ["Value", "The experience the power costs."],
                     ["Focus Power", "The test that activates the power."],
                     ["Sustained", "Whether the power may be sustained."],
+                ]),
+            ),
+        ).toBeNull();
+        // A statblock printing a power inside it is no power.
+        expect(
+            entryType(
+                entry("LAMP KEEPER", [
+                    ["Skills", "Awareness (Per) +10"],
+                    ["Focus Power", "Challenging (+0) Willpower test"],
+                    ["Sustained", "Free"],
                 ]),
             ),
         ).toBeNull();

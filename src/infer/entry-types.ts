@@ -173,21 +173,28 @@ const FIELD_LINE = /^(?<label>\p{L}{3,})\s*:\s*(?<value>\S.*)$/u;
 
 /**
  * Field lines read as headings of their own directly under an entry (a
- * profile's "SPECIAL: BLAST (3)" set in the heading face): each is a field of
- * that entry, and the fields and prose read under it are the entry's too.
+ * profile's "SPECIAL: BLAST (3)" set in the heading face, or a bare label the
+ * entry already prints as a field's): each is a field of that entry, and the
+ * fields and prose read under it are the entry's too.
  */
 export function joinFieldHeadings(entries: readonly Entry[]): Entry[] {
     const out: Entry[] = [];
     for (const entry of entries) {
         const prev = out.at(-1);
-        const m = FIELD_LINE.exec(entry.heading.text.trim());
+        const heading = entry.heading.text.trim();
+        const m = FIELD_LINE.exec(heading);
         const label = m?.groups?.["label"];
         const value = m?.groups?.["value"];
+        // A bare label ("SPECIAL" or "SPECIAL:") the entry above prints as a field's.
+        const bare = /^(\p{L}{3,})\s*:?$/u.exec(heading)?.[1];
+        const repeats =
+            bare !== undefined &&
+            prev !== undefined &&
+            prev.fields.some(([l]) => l.trim().toLowerCase() === bare.toLowerCase());
         // A heading naming its kind before its name ("TRAIT: <Name>") is an entry of its own.
         if (
             prev === undefined ||
-            label === undefined ||
-            value === undefined ||
+            ((label === undefined || value === undefined) && !repeats) ||
             headingKindTag(entry.heading.text) !== null ||
             entry.sections.at(-1) !== prev.heading.text ||
             entry.heading.pageIndex !== prev.heading.pageIndex
@@ -195,9 +202,11 @@ export function joinFieldHeadings(entries: readonly Entry[]): Entry[] {
             out.push(entry);
             continue;
         }
+        const own: [string, string][] =
+            label !== undefined && value !== undefined ? [[label, value.trim()]] : [];
         out[out.length - 1] = {
             ...prev,
-            fields: [...prev.fields, [label, value.trim()], ...entry.fields],
+            fields: [...prev.fields, ...own, ...entry.fields],
             body: [prev.body, entry.body].filter((b) => b.length > 0).join("\n\n"),
         };
     }
@@ -463,10 +472,12 @@ export function entryType(entry: Entry): ItemType | null {
     if (has(fields, "focus power", "focus power test", "sustained", "sustain", "psychic power")) {
         // A heading naming a discipline, or a group of powers ("Psychic
         // Techniques"), introduces the format, not a power of its own; so
-        // does one whose fields explain each label, its name among them.
+        // does one whose fields explain each label, its name among them. A
+        // character's skills beside a power's fields are a statblock's, the
+        // power one it prints inside it.
         if (
             /\bdisciplines?\b|\b(?:techniques|powers)\s*$/iu.test(entry.heading.text) ||
-            has(fields, "name")
+            has(fields, "name", "skills")
         ) {
             return null;
         }

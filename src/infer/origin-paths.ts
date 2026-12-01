@@ -2099,6 +2099,16 @@ export function originRules(entries: readonly Entry[]): {
     const talents: JsonObject[] = [];
     const specialAbilities: JsonObject[] = [];
     let modifiers: Record<string, number> = {};
+    // The one-word labels its abilities open on: a text layer may break one
+    // ("Benef it"), read as the label its letters spell.
+    const known = new Map(
+        entries.flatMap((e) => {
+            const l = e.fields[0]?.[0].trim() ?? "";
+            return ABILITY_LABEL.test(l) ? [[l.toLowerCase(), l] as const] : [];
+        }),
+    );
+    const labelOf = (label: string): string =>
+        known.get(label.replace(/\s+/gu, "").toLowerCase()) ?? label.trim();
     for (const e of entries) {
         const heading = e.heading.text.trim();
         if (SKILLS_HEADING.test(heading)) {
@@ -2110,11 +2120,11 @@ export function originRules(entries: readonly Entry[]): {
             }
             continue;
         }
-        const [first, ...rest] = e.fields;
+        const [first, ...rest] = e.fields.map(([l, v]): [string, string] => [labelOf(l), v]);
         // A grant label ("Skills:", "Talents:") heads another kind of rules block.
         if (
             first === undefined ||
-            !ABILITY_LABEL.test(first[0].trim()) ||
+            !ABILITY_LABEL.test(first[0]) ||
             labelField(first[0]) !== undefined ||
             letters(heading).length === 0
         ) {

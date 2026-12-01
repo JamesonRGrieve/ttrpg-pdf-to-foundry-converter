@@ -1669,6 +1669,8 @@ describe("origins a table lists by name", () => {
             entry("Lamp Worlder Traits", 3, [], "Lamp worlders gain the following Traits."),
             field("Bright Eyes", 3, "Benefit", "You gain a +10 bonus to Awareness Tests in the dark."),
             field("Dim Wits", 3, "Penalty", "You take a -10 penalty on Tech-Use Tests."),
+            // A label the text layer broke reads as the label its letters spell.
+            field("Night Walker", 3, "Benef it", "You count Navigation (Int) as a Basic Skill."),
             title("Wick World", 4, "Wick worlds burn."),
             // A rules block of grant labels belongs to no ability.
             field("Effects", 4, "Skills", "You gain Scrutiny (Per)."),
@@ -1693,6 +1695,7 @@ describe("origins a table lists by name", () => {
                 description: "Benefit: You gain a +10 bonus to Awareness Tests in the dark.",
             },
             { name: "Dim Wits", description: "Penalty: You take a -10 penalty on Tech-Use Tests." },
+            { name: "Night Walker", description: "Benefit: You count Navigation (Int) as a Basic Skill." },
         ]);
         // A section holding no rules gives none, and the next origin's rules stay its own.
         expect(wick?.grants).toEqual({});
@@ -1703,7 +1706,7 @@ describe("origins a table lists by name", () => {
             title("Lamp World", 40, "Lamps again."),
             field("Odd Rule", 40, "Benefit", "Nothing."),
         ]);
-        expect((later[0]?.grants["specialAbilities"] as unknown[]).length).toBe(2);
+        expect((later[0]?.grants["specialAbilities"] as unknown[]).length).toBe(3);
         expect(ash?.modifiers).toEqual({ perception: 5 });
         expect(ash?.grants["talents"]).toEqual([{ name: "Paranoia", specialization: "" }]);
         expect(ash?.grants["skills"]).toEqual([

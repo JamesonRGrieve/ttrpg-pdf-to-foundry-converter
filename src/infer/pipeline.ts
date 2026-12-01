@@ -2293,6 +2293,7 @@ function extractOriginPaths(
         ...readFollowingOrigins(entries, origins, out.target.originSteps),
     ]);
     withOwnRules(placed, entries);
+    withKeyedTables(placed, keyed);
     withFollowedRules(placed);
     for (const origin of placed) {
         addOrigin(out, origin);
