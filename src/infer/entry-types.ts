@@ -168,6 +168,42 @@ export function joinSkillCharacteristics(entries: readonly Entry[]): Entry[] {
     return out;
 }
 
+/** A heading that reads as a field line: one label word, a colon, then its value ("SPECIAL: FLAME"). */
+const FIELD_LINE = /^(?<label>\p{L}{3,})\s*:\s*(?<value>\S.*)$/u;
+
+/**
+ * Field lines read as headings of their own directly under an entry (a
+ * profile's "SPECIAL: BLAST (3)" set in the heading face): each is a field of
+ * that entry, and the fields and prose read under it are the entry's too.
+ */
+export function joinFieldHeadings(entries: readonly Entry[]): Entry[] {
+    const out: Entry[] = [];
+    for (const entry of entries) {
+        const prev = out.at(-1);
+        const m = FIELD_LINE.exec(entry.heading.text.trim());
+        const label = m?.groups?.["label"];
+        const value = m?.groups?.["value"];
+        // A heading naming its kind before its name ("TRAIT: <Name>") is an entry of its own.
+        if (
+            prev === undefined ||
+            label === undefined ||
+            value === undefined ||
+            headingKindTag(entry.heading.text) !== null ||
+            entry.sections.at(-1) !== prev.heading.text ||
+            entry.heading.pageIndex !== prev.heading.pageIndex
+        ) {
+            out.push(entry);
+            continue;
+        }
+        out[out.length - 1] = {
+            ...prev,
+            fields: [...prev.fields, [label, value.trim()], ...entry.fields],
+            body: [prev.body, entry.body].filter((b) => b.length > 0).join("\n\n"),
+        };
+    }
+    return out;
+}
+
 /** Characteristic names and abbreviations as printed → the schema's characteristic keys. */
 export const CHARACTERISTICS: Readonly<Record<string, string>> = {
     "weapon skill": "weaponSkill",
@@ -426,8 +462,12 @@ export function entryType(entry: Entry): ItemType | null {
     }
     if (has(fields, "focus power", "focus power test", "sustained", "sustain", "psychic power")) {
         // A heading naming a discipline, or a group of powers ("Psychic
-        // Techniques"), introduces the format, not a power of its own.
-        if (/\bdisciplines?\b|\b(?:techniques|powers)\s*$/iu.test(entry.heading.text)) {
+        // Techniques"), introduces the format, not a power of its own; so
+        // does one whose fields explain each label, its name among them.
+        if (
+            /\bdisciplines?\b|\b(?:techniques|powers)\s*$/iu.test(entry.heading.text) ||
+            has(fields, "name")
+        ) {
             return null;
         }
         return "psychicPower";

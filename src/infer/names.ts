@@ -27,8 +27,12 @@ export const FUNCTION_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 function capitalize(word: string): string {
-    // Capitalize after hyphens and opening brackets too: "Half-Track", "(Troop)".
-    return word.replace(/(^|[-(/"'])(\p{Ll})/gu, (_m, lead: string, ch: string) => lead + ch.toUpperCase());
+    // Capitalize after hyphens, opening brackets and quotes too: "Half-Track",
+    // "(Troop)", "O'Brien" — but not a possessive's "s" ("Saint's").
+    return word.replace(
+        /(^|[-(/"]|'(?=\p{Ll}\p{L}))(\p{Ll})/gu,
+        (_m, lead: string, ch: string) => lead + ch.toUpperCase(),
+    );
 }
 
 /**

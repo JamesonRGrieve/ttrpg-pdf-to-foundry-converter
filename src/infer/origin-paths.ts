@@ -192,16 +192,28 @@ const ROLL_BAND = /^\d+(?:\s*[-–]\s*\d+)?$/u;
  */
 export function characteristicChanges(effect: string): Record<string, number> {
     const out: Record<string, number> = {};
+    const keysOf = (named: string): string[] | null => {
+        const keys = named.split(/\s+and\s+/iu).map((n) => CHARACTERISTICS[n.trim().toLowerCase()]);
+        return keys.every((k) => k !== undefined) ? (keys as string[]) : null;
+    };
     const re =
-        /\b(?<verb>increase|reduce|decrease)\s+(?:(?:this character['’]s|his|her|their|your)\s+)?(?<name>[\p{L} ]+?)\s+(?:characteristics?\s+)?(?:each\s+)?by\s+[+\-–−]?(?<points>\d+)/giu;
+        /\b(?<verb>increase|reduce|decrease)\s+(?:(?:this character['’]s|his|her|their|your)\s+)?(?:starting\s+)?(?<name>[\p{L} ]+?)\s+(?:characteristics?\s+)?(?:each\s+)?by\s+[+\-–−]?(?<points>\d+)/giu;
     for (const m of effect.matchAll(re)) {
-        const names = (m.groups?.["name"] ?? "").split(/\s+and\s+/iu).map((n) => n.trim().toLowerCase());
-        const keys = names.map((n) => CHARACTERISTICS[n]);
-        if (keys.every((k) => k !== undefined)) {
-            const sign = /^increase$/iu.test(m.groups?.["verb"] ?? "") ? 1 : -1;
-            for (const key of keys) {
-                out[key] = sign * Number(m.groups?.["points"] ?? "0");
-            }
+        const keys = keysOf(m.groups?.["name"] ?? "");
+        const sign = /^increase$/iu.test(m.groups?.["verb"] ?? "") ? 1 : -1;
+        for (const key of keys ?? []) {
+            out[key] = sign * Number(m.groups?.["points"] ?? "0");
+        }
+    }
+    // "a +3 increase to both their Perception and Willpower Characteristics":
+    // the signed amount before the verb's noun.
+    const noun =
+        /(?<sign>[+\-–−])\s*(?<points>\d+)\s+(?:increase|decrease|reduction)\s+to\s+(?:both\s+)?(?:(?:his|her|their|your)\s+)?(?:starting\s+)?(?<name>[\p{L} ]+?)(?:\s+characteristics?)?(?=\s*(?:[.,;]|$))/giu;
+    for (const m of effect.matchAll(noun)) {
+        const keys = keysOf(m.groups?.["name"] ?? "");
+        const sign = m.groups?.["sign"] === "+" ? 1 : -1;
+        for (const key of keys ?? []) {
+            out[key] = sign * Number(m.groups?.["points"] ?? "0");
         }
     }
     return out;
@@ -1979,6 +1991,403 @@ export function readVariantOrigins(
         }
     }
     return [...kept.values()];
+}
+
+/** A heading naming the skills an origin grants ("<Name>er Skills"). */
+const SKILLS_HEADING = /\bskills?\s*$/iu;
+
+/** A one-word label opening an ability's rules ("Benefit:", "Penalty:", "Effect:"). */
+const ABILITY_LABEL = /^\p{L}+$/u;
+
+/** A label that only marks the rules as the ability's effect: the rules alone describe it. */
+const EFFECT_LABEL = /^effects?$/iu;
+
+/** The verb phrase a granting sentence opens on, with its subject. */
+const GRANTING =
+    /\b(?:gains?|begins?\s+(?:the\s+game|play)\s+with|starts?\s+(?:the\s+game|play)\s+with)\s+/iu;
+
+/** "… treat A, B and C as Basic Skills": skills the character may use as basic ones. */
+const AS_BASIC = /\btreats?\s+(?<list>.+?)\s+as\s+basic\s+skills?\b/iu;
+
+/** The level the schema gives a skill an origin lets the character use untrained, as a basic one. */
+const BASIC_SKILL_LEVEL = "basic";
+
+/**
+ * The items a sentence grants after its granting verb ("… gain the A and B
+ * talents"), up to a clause of another kind ("… and reduce …"), with the
+ * kind word that closes them ("skill", "talents") read off. Null when the
+ * sentence grants nothing.
+ */
+function grantedItems(sentence: string): { items: string[]; kind: "skill" | "talent" | null } | null {
+    const at = GRANTING.exec(sentence);
+    if (at === null) {
+        return null;
+    }
+    const clause = (
+        sentence.slice(at.index + at[0].length).split(/\s+and\s+(?=(?:reduce|increase|gain)\b)/iu)[0] ?? ""
+    )
+        .replace(/^the\s+/iu, "")
+        .replace(/\.\s*$/u, "")
+        .trim();
+    const kind = /\btalents?$/iu.test(clause) ? "talent" : /\bskills?$/iu.test(clause) ? "skill" : null;
+    const list = grantSentence(clause).replace(GRANT_KIND, "");
+    return {
+        items: splitTopLevel(list, LIST_SEPARATOR)
+            .map((i) => i.trim())
+            .filter((i) => /^\p{Lu}/u.test(i) && !readsAsProse(i)),
+        kind,
+    };
+}
+
+/**
+ * What one ability's rules grant: the talents and skills a sentence gives
+ * ("You begin play with the A and B talents", "You start the game with
+ * Common Lore (X) (Int)": a skill by its characteristic tag), the skills it
+ * lets the character use as basic ones, and the characteristics it changes.
+ */
+function abilityGrants(rules: string): {
+    skills: JsonObject[];
+    talents: JsonObject[];
+    modifiers: Record<string, number>;
+} {
+    const skills: JsonObject[] = [];
+    const talents: JsonObject[] = [];
+    for (const sentence of rules.replace(PAGE_REFERENCE, "").split(/(?<=[.!?])\s+/u)) {
+        const basic = AS_BASIC.exec(sentence)?.groups?.["list"];
+        if (basic !== undefined) {
+            for (const item of splitTopLevel(grantSentence(basic), LIST_SEPARATOR)) {
+                skills.push(
+                    ...skillGrants(withoutCharacteristicTag(item.trim().replace(/^the\s+/iu, ""))).map(
+                        (s) => ({
+                            ...s,
+                            level: BASIC_SKILL_LEVEL,
+                        }),
+                    ),
+                );
+            }
+            continue;
+        }
+        const granted = grantedItems(sentence);
+        for (const raw of granted?.items ?? []) {
+            const kind = granted?.kind;
+            const tagged = withoutCharacteristicTag(raw) !== raw;
+            if (kind === "talent") {
+                talents.push(...talentGrants(raw));
+            } else if (kind === "skill" || tagged) {
+                skills.push(...skillGrants(withoutCharacteristicTag(raw)));
+            }
+        }
+    }
+    return {
+        skills,
+        talents,
+        modifiers: { ...signedCharacteristicChanges(rules), ...characteristicChanges(rules) },
+    };
+}
+
+/**
+ * An origin's own rules among `entries`: the skills its skills heading's
+ * sentence grants ("Lamp worlders gain the Speak Language (Glow Cant)
+ * (Int) skill"), and each ability set as a heading whose rules open on a
+ * one-word label ("Benefit: …", "Effect: …"), with what those rules grant.
+ */
+export function originRules(entries: readonly Entry[]): {
+    grants: JsonObject;
+    modifiers: Record<string, number>;
+} {
+    const skills: JsonObject[] = [];
+    const talents: JsonObject[] = [];
+    const specialAbilities: JsonObject[] = [];
+    let modifiers: Record<string, number> = {};
+    for (const e of entries) {
+        const heading = e.heading.text.trim();
+        if (SKILLS_HEADING.test(heading)) {
+            const sentence = (e.body.split(PARAGRAPH_BREAK)[0] ?? "")
+                .split(/(?<=[.!?])\s+/u)
+                .find((s) => GRANTING.test(s));
+            for (const item of sentence === undefined ? [] : (grantedItems(sentence)?.items ?? [])) {
+                skills.push(...skillGrants(withoutCharacteristicTag(item)));
+            }
+            continue;
+        }
+        const [first, ...rest] = e.fields;
+        // A grant label ("Skills:", "Talents:") heads another kind of rules block.
+        if (
+            first === undefined ||
+            !ABILITY_LABEL.test(first[0].trim()) ||
+            labelField(first[0]) !== undefined ||
+            letters(heading).length === 0
+        ) {
+            continue;
+        }
+        const text = [first, ...rest].map(([, v]) => v.trim()).join(" ");
+        const description = [first, ...rest]
+            .map(([l, v]) => (EFFECT_LABEL.test(l.trim()) ? v.trim() : `${l.trim()}: ${v.trim()}`))
+            .join(" ");
+        specialAbilities.push({
+            name: caseLost(heading) || !/\p{Ll}/u.test(heading) ? properName(heading.toLowerCase()) : heading,
+            description,
+        });
+        const granted = abilityGrants(text);
+        skills.push(...granted.skills);
+        talents.push(...granted.talents);
+        modifiers = { ...modifiers, ...granted.modifiers };
+    }
+    const grants: JsonObject = {};
+    if (skills.length > 0) {
+        grants["skills"] = skills;
+    }
+    if (talents.length > 0) {
+        grants["talents"] = talents;
+    }
+    if (specialAbilities.length > 0) {
+        grants["specialAbilities"] = specialAbilities;
+    }
+    return { grants, modifiers };
+}
+
+/** Whether a reading holds anything of its own: a grant, a modifier or a resource. */
+const ruled = (o: OriginPathReading): boolean =>
+    Object.keys(o.modifiers).length > 0 ||
+    Object.keys(o.resources ?? {}).length > 0 ||
+    Object.values(o.grants).some((v) =>
+        Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== "" && v !== 0 && v !== false,
+    );
+
+/**
+ * The heading an origin's own section opens at: the last heading spelling
+ * its name (a heading set twice over is read at its second copy, a
+ * parenthesis after the name aside), else the first heading opening on it.
+ */
+function anchorOf(entries: readonly Entry[], name: string): number {
+    const key = letters(name);
+    const spelt = entries
+        .map((e, i) => ({
+            i,
+            page: e.heading.pageIndex,
+            own: letters(e.heading.text.replace(/\([^()]*\)?\s*$/u, "")),
+        }))
+        .filter(({ own }) => own === key);
+    const first = spelt[0];
+    // Copies set together (a title and its twin) are one heading; the name
+    // printed again chapters later heads something else.
+    return first === undefined
+        ? entries.findIndex((e) => letters(e.heading.text).startsWith(key))
+        : (spelt.filter((c) => c.page <= first.page + ANCHOR_COPY_PAGES).at(-1)?.i ?? first.i);
+}
+
+/** Pages past its first copy a heading's twin may be set. */
+const ANCHOR_COPY_PAGES = 1;
+
+/**
+ * Origins that hold no rules of their own read them from their own section:
+ * the entries from the heading naming the origin up to the next origin's of
+ * its step, within a few pages (see `originRules`).
+ */
+export function withOwnRules(origins: readonly OriginPathReading[], entries: readonly Entry[]): void {
+    const anchors = origins
+        .map((o) => ({ o, at: anchorOf(entries, o.name) }))
+        .filter(({ at }) => at >= 0)
+        .sort((a, b) => a.at - b.at);
+    for (const [k, { o, at }] of anchors.entries()) {
+        if (ruled(o)) {
+            continue;
+        }
+        const next =
+            anchors.slice(k + 1).find((n) => n.o.step.key === o.step.key && n.at > at)?.at ?? entries.length;
+        const head = entries[at];
+        if (head === undefined) {
+            continue;
+        }
+        // A section titled by the name closes at a heading set as its title is
+        // (the next origin's or the next chapter's, read or not); any section
+        // closes a few pages on.
+        const titled = letters(head.heading.text.replace(/\([^()]*\)?\s*$/u, "")) === letters(o.name);
+        const closing = titled
+            ? entries.findIndex(
+                  (e, i) =>
+                      i > at && e.heading.style === head.heading.style && e.heading.size >= head.heading.size,
+              )
+            : -1;
+        const span = entries
+            .slice(at, Math.min(next, closing < 0 ? entries.length : closing))
+            .filter((e) => e.heading.pageIndex <= head.heading.pageIndex + LISTED_PAGE_REACH);
+        // An origin prints its skills once: a second skills heading opens
+        // another origin's rules, its title unread.
+        const skillHeadings = span
+            .map((e, i) => (SKILLS_HEADING.test(e.heading.text.trim()) ? i : -1))
+            .filter((i) => i >= 0);
+        const own = skillHeadings[1] === undefined ? span : span.slice(0, skillHeadings[1]);
+        const read = originRules(own);
+        for (const [field, value] of Object.entries(read.grants)) {
+            if (!holds(o, field)) {
+                o.grants[field] = value;
+            }
+        }
+        if (Object.keys(o.modifiers).length === 0) {
+            o.modifiers = read.modifiers;
+        }
+    }
+}
+
+/** A table's text: its caption, header cells and rows of cell texts. */
+export interface KeyedTable {
+    title: string;
+    headers: readonly string[];
+    rows: readonly (readonly string[])[];
+}
+
+/** Fewest of a step's origins a table must key for its values to be theirs. */
+const MIN_KEYED_ORIGINS = 3;
+
+/** The words of a text, letters and digits only, lower-cased. */
+const wordKeys = (text: string): string[] =>
+    text
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter((w) => w.length > 0);
+
+/**
+ * The origin a column header names: one whose name opens with the header's
+ * closing words ("Lamp" of "Homeworld Modifiers Lamp", "Ash Kin"), the
+ * longest such match, and only one origin.
+ */
+function headerOrigin(header: string, origins: readonly OriginPathReading[]): OriginPathReading | undefined {
+    const words = wordKeys(header);
+    for (let k = words.length; k >= 1; k--) {
+        const tail = words.slice(-k).join(" ");
+        const hits = origins.filter((o) => `${wordKeys(o.name).join(" ")} `.startsWith(`${tail} `));
+        if (hits.length === 1) {
+            return hits[0];
+        }
+        if (hits.length > 1) {
+            return undefined;
+        }
+    }
+    return undefined;
+}
+
+/** A row's origin: one whose name opens its first cell; the rest of the cell follows it. */
+function rowOrigin(
+    first: string,
+    origins: readonly OriginPathReading[],
+): { origin: OriginPathReading; rest: string } | undefined {
+    const words = wordKeys(first);
+    const origin = [...origins]
+        .sort((a, b) => wordKeys(b.name).length - wordKeys(a.name).length)
+        .find((o) => {
+            const name = wordKeys(o.name);
+            return name.length <= words.length && name.every((w, i) => words[i] === w);
+        });
+    if (origin === undefined) {
+        return undefined;
+    }
+    const rest = first.trim().split(/\s+/u).slice(wordKeys(origin.name).length).join(" ");
+    return { origin, rest };
+}
+
+/** A characteristic a row label names ("Weapon Skill (WS)"), by its full name or its abbreviation. */
+function labelCharacteristic(label: string): string | undefined {
+    const bare = label
+        .replace(/\([^()]*\)/gu, "")
+        .trim()
+        .toLowerCase();
+    const tag = /\(([^()]+)\)/u.exec(label)?.[1]?.trim().toLowerCase();
+    return CHARACTERISTICS[bare] ?? (tag === undefined ? undefined : CHARACTERISTICS[tag]);
+}
+
+/** Whether a reading holds a value for a grant field. */
+const holds = (o: OriginPathReading, field: string): boolean => {
+    const v = o.grants[field];
+    return v !== undefined && v !== "" && v !== 0 && !(Array.isArray(v) && v.length === 0);
+};
+
+/**
+ * Values a step's origins take from tables printed apart from them, keyed by
+ * their names: a table whose columns name them and whose rows name
+ * characteristics gives each its characteristic modifiers (its values less
+ * the base the table most often prints); one whose rows open on their names
+ * gives each its starting wounds (a die and a number) or its Fate bands (one
+ * value under each band header), as the caption or headers name wounds or
+ * Fate. A value an origin already holds stays.
+ */
+export function withKeyedTables(origins: readonly OriginPathReading[], tables: readonly KeyedTable[]): void {
+    const steps = new Map<string, OriginPathReading[]>();
+    for (const o of origins) {
+        steps.set(o.step.key, [...(steps.get(o.step.key) ?? []), o]);
+    }
+    for (const table of tables) {
+        const about = `${table.title} ${table.headers.join(" ")}`;
+        for (const own of steps.values()) {
+            // Columns naming the origins, rows naming characteristics.
+            const columns = table.headers
+                .map((h, i) => ({ i, o: headerOrigin(h, own) }))
+                .filter((c): c is { i: number; o: OriginPathReading } => c.o !== undefined);
+            const named = table.rows.filter((r) => labelCharacteristic(r[0] ?? "") !== undefined);
+            if (
+                new Set(columns.map((c) => c.o)).size === columns.length &&
+                columns.length >= MIN_KEYED_ORIGINS &&
+                named.length * 2 >= table.rows.length &&
+                named.length > 0
+            ) {
+                const values = named.flatMap((r) => columns.map((c) => Number.parseInt(r[c.i] ?? "", 10)));
+                const counts = new Map<number, number>();
+                for (const v of values.filter((v) => Number.isFinite(v))) {
+                    counts.set(v, (counts.get(v) ?? 0) + 1);
+                }
+                const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+                const base = ranked[0];
+                if (base !== undefined && (ranked[1] === undefined || ranked[1][1] < base[1])) {
+                    for (const { i, o } of columns) {
+                        if (Object.keys(o.modifiers).length > 0) {
+                            continue;
+                        }
+                        for (const r of named) {
+                            const v = Number.parseInt(r[i] ?? "", 10);
+                            const key = labelCharacteristic(r[0] ?? "");
+                            if (key !== undefined && Number.isFinite(v) && v !== base[0]) {
+                                o.modifiers[key] = v - base[0];
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            // Rows opening on the origins' names.
+            const rows = table.rows
+                .map((r) => ({ r, at: rowOrigin(r[0] ?? "", own) }))
+                .filter(
+                    (x): x is { r: readonly string[]; at: { origin: OriginPathReading; rest: string } } =>
+                        x.at !== undefined,
+                );
+            if (new Set(rows.map((x) => x.at.origin)).size < MIN_KEYED_ORIGINS) {
+                continue;
+            }
+            if (/\bwounds?\b/iu.test(about)) {
+                for (const { r, at } of rows) {
+                    const m = /(\d*)\s*d\s*(\d+)\s*\+\s*(\d+)/iu.exec([at.rest, ...r.slice(1)].join(" "));
+                    if (m !== null && !holds(at.origin, "woundsFormula")) {
+                        at.origin.grants["woundsFormula"] = `${m[3]}+${m[1] || "1"}d${m[2]}`;
+                    }
+                }
+            } else if (/\bfate\b/iu.test(about)) {
+                const bands = table.headers.map((h) => [...h.matchAll(/(\d+)\s*[-–—]\s*(\d+)/gu)].at(-1));
+                for (const { r, at } of rows) {
+                    const values = [at.rest, ...r.slice(1)].join(" ").match(/\d+/gu) ?? [];
+                    if (
+                        values.length !== bands.length ||
+                        bands.some((b) => b === undefined) ||
+                        holds(at.origin, "fateFormula")
+                    ) {
+                        continue;
+                    }
+                    at.origin.grants["fateFormula"] = bands
+                        .map((b, k) => `(${b?.[1]}-${b?.[2]}|=${values[k]})`)
+                        .join(",");
+                }
+            }
+        }
+    }
 }
 
 /** Headings back a set-twice heading's clean copy may stand. */

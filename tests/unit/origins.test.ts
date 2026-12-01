@@ -32,7 +32,9 @@ import {
     traitGrant,
     withCitedOrigins,
     withFollowedRules,
+    withKeyedTables,
     withoutLabelReadings,
+    withOwnRules,
     withoutStepLabel,
     withSkillLevelBase,
     wordPrefix,
@@ -96,6 +98,17 @@ describe("origin list parsing", () => {
             ballisticSkill: 2,
         });
         expect(characteristicChanges("Increase Agility and the lamp's glow by 2.")).toEqual({});
+        // The starting value named, and a signed amount set before the change.
+        expect(
+            characteristicChanges(
+                "Increase your starting Perception Characteristic by +5. Reduce your starting Willpower and Fellowship Characteristics by –3 each.",
+            ),
+        ).toEqual({ perception: 5, willpower: -3, fellowship: -3 });
+        expect(
+            characteristicChanges(
+                "They also benefit from a +3 increase to both their Agility and Willpower Characteristics.",
+            ),
+        ).toEqual({ agility: 3, willpower: 3 });
         // Changes to the character's resources.
         expect(resourceChanges("Begin play with 1 Insanity Point and 1 Corruption Point.")).toEqual({
             insanity: 1,
@@ -1615,5 +1628,147 @@ describe("statblockReading", () => {
     it("keeps an origin whose own rules are named otherwise, or name one such field alone", () => {
         expect(statblockReading(reading(["Steady Hand", "Quiet Waters"]))).toBe(false);
         expect(statblockReading(reading(["Armour"]))).toBe(false);
+    });
+});
+
+describe("origins a table lists by name", () => {
+    const homeWorld = STEPS.find((s) => s.key === "homeWorld");
+    if (homeWorld === undefined) {
+        throw new Error("no home world step");
+    }
+    const listed = (name: string): OriginPathReading => ({
+        name,
+        step: homeWorld,
+        pageIndex: 1,
+        description: "",
+        grants: {},
+        modifiers: {},
+        fromTable: true,
+    });
+    const field = (text: string, pageIndex: number, label: string, value: string): Entry => ({
+        ...entry(text, pageIndex, []),
+        fields: [[label, value] as [string, string]],
+    });
+
+    it("read their rules from their own sections", () => {
+        const origins = [listed("Lamp World"), listed("Wick World"), listed("Ash Kin")];
+        // A section's title is set larger than the headings within it.
+        const title = (text: string, pageIndex: number, body: string): Entry => ({
+            ...entry(text, pageIndex, [], body),
+            heading: { text, size: 14, style: "title", pageIndex },
+        });
+        const entries = [
+            title("Lamp World", 2, "Lamp worlds glow."),
+            title("LAMP WORLD", 2, "A world of lamps."),
+            entry(
+                "Lamp Worlder Skills",
+                3,
+                [],
+                "Lamp worlders gain the Speak Language (Glow Cant) (Int) skill.",
+            ),
+            entry("Lamp Worlder Traits", 3, [], "Lamp worlders gain the following Traits."),
+            field("Bright Eyes", 3, "Benefit", "You gain a +10 bonus to Awareness Tests in the dark."),
+            field("Dim Wits", 3, "Penalty", "You take a -10 penalty on Tech-Use Tests."),
+            title("Wick World", 4, "Wick worlds burn."),
+            // A rules block of grant labels belongs to no ability.
+            field("Effects", 4, "Skills", "You gain Scrutiny (Per)."),
+            entry("Ash Kin careers", 5, [], "Ash kin may take any career."),
+            entry("Ash Kin PCs", 5, [], "Ash kin are grey."),
+            entry("Ash Kin Skills", 5, [], "You begin play with the Scrutiny (Per) skill."),
+            field(
+                "Grey Blood",
+                5,
+                "Effect",
+                "Increase your starting Perception Characteristic by +5 and gain the Paranoia talent. You also treat Common Lore (Ash) (Int) and Scrutiny (Per) as Basic Skills.",
+            ),
+        ];
+        withOwnRules(origins, entries);
+        const [lamp, wick, ash] = origins;
+        expect(lamp?.grants["skills"]).toEqual([
+            { name: "Speak Language", specialization: "Glow Cant", level: "known" },
+        ]);
+        expect(lamp?.grants["specialAbilities"]).toEqual([
+            {
+                name: "Bright Eyes",
+                description: "Benefit: You gain a +10 bonus to Awareness Tests in the dark.",
+            },
+            { name: "Dim Wits", description: "Penalty: You take a -10 penalty on Tech-Use Tests." },
+        ]);
+        // A section holding no rules gives none, and the next origin's rules stay its own.
+        expect(wick?.grants).toEqual({});
+        // A title the name heads twice over chapters later is not its section.
+        const later = [listed("Lamp World")];
+        withOwnRules(later, [
+            ...entries,
+            title("Lamp World", 40, "Lamps again."),
+            field("Odd Rule", 40, "Benefit", "Nothing."),
+        ]);
+        expect((later[0]?.grants["specialAbilities"] as unknown[]).length).toBe(2);
+        expect(ash?.modifiers).toEqual({ perception: 5 });
+        expect(ash?.grants["talents"]).toEqual([{ name: "Paranoia", specialization: "" }]);
+        expect(ash?.grants["skills"]).toEqual([
+            { name: "Scrutiny", specialization: "", level: "known" },
+            { name: "Common Lore", specialization: "Ash", level: "basic" },
+            { name: "Scrutiny", specialization: "", level: "basic" },
+        ]);
+        // A second skills heading opens another origin's rules, its title unread.
+        const unread = [listed("Ash Kin")];
+        withOwnRules(unread, [
+            ...entries.slice(-3),
+            entry("Soot Kin Skills", 6, [], "You begin play with the Dodge (Ag) skill."),
+            field("Soot Lungs", 6, "Effect", "Increase your Toughness by +5."),
+        ]);
+        expect(unread[0]?.modifiers).toEqual({ perception: 5 });
+        // An "Effect" label only marks the rules.
+        expect((ash?.grants["specialAbilities"] as { description: string }[])[0]?.description).toMatch(
+            /^Increase/u,
+        );
+    });
+
+    it("take values from tables keyed by their names", () => {
+        const origins = [listed("Lamp World"), listed("Wick World"), listed("Ash Kin")];
+        withKeyedTables(origins, [
+            {
+                title: "Rolled Characteristics",
+                headers: ["Characteristic", "Base", "Modifiers Lamp", "Wick", "Ash Kin"],
+                rows: [
+                    ["Weapon Skill (WS)", "2d10+", "20", "20", "20"],
+                    ["Strength (S)", "2d10+", "25", "20", "15"],
+                    ["Fellowship (Fel)", "2d10+", "15", "25", "20"],
+                ],
+            },
+            {
+                title: "Starting Wounds",
+                headers: ["Home World", "Base", "Modifier"],
+                rows: [
+                    ["Lamp World", "d5+", "9"],
+                    ["Wick World", "d5+", "8 and some stray words"],
+                    ["Ash Kin", "d5+", "6"],
+                ],
+            },
+            {
+                title: "Fate Points",
+                headers: ["1-4", "Dice Roll 5-8", "9-10"],
+                rows: [
+                    ["Lamp World 1", "2", "2"],
+                    ["Wick World 1", "2", "3"],
+                    ["Ash Kin 2", "3", "3"],
+                ],
+            },
+            // A table its rows key by other names gives nothing.
+            {
+                title: "Lamp Oils",
+                headers: ["Oil", "Wick World", "Lamp World", "Ash Kin"],
+                rows: [["Tallow", "1", "2", "3"]],
+            },
+        ]);
+        const [lamp, wick, ash] = origins;
+        expect(lamp?.modifiers).toEqual({ strength: 5, fellowship: -5 });
+        expect(wick?.modifiers).toEqual({ fellowship: 5 });
+        expect(ash?.modifiers).toEqual({ strength: -5 });
+        expect(lamp?.grants["woundsFormula"]).toBe("9+1d5");
+        expect(wick?.grants["woundsFormula"]).toBe("8+1d5");
+        expect(lamp?.grants["fateFormula"]).toBe("(1-4|=1),(5-8|=2),(9-10|=2)");
+        expect(ash?.grants["fateFormula"]).toBe("(1-4|=2),(5-8|=3),(9-10|=3)");
     });
 });

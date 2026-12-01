@@ -192,11 +192,27 @@ function narrowLeadSize(runs: readonly IRTextRun[]): number | null {
 }
 
 /**
- * Lines whose lead word the text layer sizes larger than the rest ("BONE" at
- * 11 pt before "AGUE" at 7.75 pt), set at the rest's size where the page's
+ * A bold line other than `except` that opens at `size` and sets a later word
+ * larger ("SOFT" at 11.25 pt before "LAMP" at 16 pt): the page's headings
+ * mix the two sizes word by word, so the larger size is their level.
+ */
+function laterWordLarger(runs: readonly IRTextRun[], size: number, except: readonly IRTextRun[]): boolean {
+    const visible = runs.filter((r) => r.text.trim().length > 0);
+    return (
+        runs !== except &&
+        visible[0]?.size === size &&
+        visible.every((r) => r.weight === "bold") &&
+        visible.slice(1).some((r) => r.size >= LEAD_SIZE_RATIO * size)
+    );
+}
+
+/**
+ * Lines whose lead word the text layer sizes larger than the rest ("BLEAK" at
+ * 11 pt before "FEVER" at 7.75 pt), set at the rest's size where the page's
  * other headings say that is their level: bold lines wholly at that size
  * outnumber such lines on the page. Where the page's headings share the larger
- * lead (a face whose initials are set large), the larger size is their level.
+ * lead (a face whose initials are set large), or set it on later words too,
+ * the larger size is their level.
  */
 function withLeadsSized(lines: TextLine[]): TextLine[] {
     const byPage = new Map<number, TextLine[]>();
@@ -214,7 +230,7 @@ function withLeadsSized(lines: TextLine[]): TextLine[] {
             const visible = l.runs.filter((r) => r.text.trim().length > 0);
             return visible.length > 0 && visible.every((r) => r.weight === "bold" && r.size === size);
         }).length;
-        if (plain <= led) {
+        if (plain <= led || page.some((l) => laterWordLarger(l.runs, size, line.runs))) {
             return line;
         }
         const lead = line.runs.find((r) => r.text.trim().length > 0);

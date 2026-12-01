@@ -45,6 +45,7 @@ import {
     entryItem,
     entryType,
     joinPactGroups,
+    joinFieldHeadings,
     joinSkillCharacteristics,
     namesGearCategory,
     splitModificationLists,
@@ -91,6 +92,7 @@ import {
 } from "./npc.ts";
 import { applyOrderTests } from "./order-tests.ts";
 import {
+    type KeyedTable,
     namesOriginStep,
     type OriginPathReading,
     type OriginRule,
@@ -113,7 +115,9 @@ import {
     statblockReading,
     withCitedOrigins,
     withFollowedRules,
+    withKeyedTables,
     withoutLabelReadings,
+    withOwnRules,
     withSkillLevelBase,
 } from "./origin-paths.ts";
 import { applyOriginPrerequisites } from "./origin-prerequisites.ts";
@@ -537,8 +541,18 @@ function extractTables(
     ir: IR,
     out: EntityCollector,
     log: Logger,
-): { tables: number; unclassified: number; tableRuns: Set<IRTextRun>; advancement: AdvancementTable[] } {
+): {
+    tables: number;
+    unclassified: number;
+    tableRuns: Set<IRTextRun>;
+    advancement: AdvancementTable[];
+    /** Origins a table of a creation step lists, added once their own rules are read. */
+    tableOrigins: OriginPathReading[];
+    /** Every table's text, for values tables key by origin. */
+    keyed: KeyedTable[];
+} {
     const advancement: AdvancementTable[] = [];
+    const tableOrigins: OriginPathReading[] = [];
     const found = detectTitledTables(ir);
     const titledPages = new Set(found.map((t) => t.pageIndex));
     // On a page with captioned tables, a table of career advances the plain
@@ -735,9 +749,7 @@ function extractTables(
                 .map((r) => rowTexts(r, table.headers.length));
             const origins = readOriginTable(originStep, rows, table.pageIndex);
             if (origins.length > 0) {
-                for (const o of origins) {
-                    addOrigin(out, o);
-                }
+                tableOrigins.push(...origins);
                 continue;
             }
         }
@@ -1004,6 +1016,14 @@ function extractTables(
         unclassified,
         tableRuns: new Set(titled.flatMap((t) => t.runs)),
         advancement,
+        tableOrigins,
+        keyed: tables.map((t) => ({
+            title: t.tableTitle ?? "",
+            headers: t.headers,
+            rows: t.rows
+                .filter((r) => !r.isHeaderRow && !r.isSectionHeader)
+                .map((r) => rowTexts(r, Math.max(t.headers.length, ...r.cells.map((c) => c.colIndex + 1)))),
+        })),
     };
 }
 
@@ -2150,7 +2170,21 @@ function extractOriginPaths(
     heads: ReadonlyMap<number, readonly string[]>,
     out: EntityCollector,
     advancement: readonly AdvancementTable[] = [],
+    tableOrigins: readonly OriginPathReading[] = [],
+    keyed: readonly KeyedTable[] = [],
 ): void {
+    // Origins a table lists by name hold their rules where each is described
+    // in full, and in tables printed apart that key values by their names.
+    const listed = tableOrigins.map((o) => ({
+        ...o,
+        grants: { ...o.grants },
+        modifiers: { ...o.modifiers },
+    }));
+    withOwnRules(listed, entries);
+    withKeyedTables(listed, keyed);
+    for (const o of listed) {
+        addOrigin(out, o);
+    }
     const structured = [
         ...readOriginPaths(entries, out.target.originSteps, heads),
         ...readFieldedOrigins(entries, out.target.originSteps),
@@ -2258,6 +2292,7 @@ function extractOriginPaths(
         ...origins.filter((o) => !statblockReading(o)),
         ...readFollowingOrigins(entries, origins, out.target.originSteps),
     ]);
+    withOwnRules(placed, entries);
     withFollowedRules(placed);
     for (const origin of placed) {
         addOrigin(out, origin);
@@ -3751,7 +3786,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
 
     const out = new EntityCollector(target, book, numbering, sourceBookLabel(line, inferBookTitle(ir)));
     const descriptions = new Map<string, string>();
-    const { tables, unclassified, tableRuns, advancement } = extractTables(ir, out, log);
+    const { tables, unclassified, tableRuns, advancement, tableOrigins, keyed } = extractTables(ir, out, log);
     // A statblock's panel is no running prose: its lines join no entry.
     const numeric = detectNumericGrids(ir);
     const detected = detectEntries(ir, new Set([...tableRuns, ...numeric.flatMap((g) => g.panelRuns ?? [])]));
@@ -3775,7 +3810,9 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     const entries = extractEntries(
         withDisciplines(
             splitSubSystemBullets(
-                splitModificationLists(splitTalentLists(joinPactGroups(joinSkillCharacteristics(detected)))),
+                splitModificationLists(
+                    splitTalentLists(joinPactGroups(joinFieldHeadings(joinSkillCharacteristics(detected)))),
+                ),
             ),
         ),
         out,
@@ -3783,7 +3820,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     );
     const grids = extractActors(numeric, statRows, detected, out);
     dropCreatureGear(out.entities);
-    extractOriginPaths(detected, runningHeads(ir), out, advancement);
+    extractOriginPaths(detected, runningHeads(ir), out, advancement, tableOrigins, keyed);
     const inline = extractInlineWeapons(detected, out);
     log.info(`inline weapon profiles: ${inline}`);
     fitModifications(out.entities, line, book);

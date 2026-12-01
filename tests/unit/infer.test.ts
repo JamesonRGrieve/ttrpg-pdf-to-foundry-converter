@@ -43,6 +43,7 @@ import {
     headingKindTag,
     isSustained,
     joinPactGroups,
+    joinFieldHeadings,
     joinSkillCharacteristics,
     mutationCategory,
     powerXpCost,
@@ -398,6 +399,9 @@ describe("names", () => {
         expect(titleCase("McAllister Lamp")).toBe("McAllister Lamp");
         expect(titleCase("lamplighter")).toBe("Lamplighter");
         expect(titleCase("WIck Keeper")).toBe("Wick Keeper");
+        // A possessive's "s" stays small; a letter after an elision's apostrophe is a capital.
+        expect(titleCase("THE LAMPWRIGHT'S ROT")).toBe("The Lampwright's Rot");
+        expect(titleCase("O'BRIEN LAMP")).toBe("O'Brien Lamp");
         expect(titleCase("LamPLighter")).toBe("Lamplighter");
         expect(titleCase("MARSH world")).toBe("Marsh World");
         expect(titleCase("lantern heavy Trike")).toBe("Lantern Heavy Trike");
@@ -1502,6 +1506,59 @@ describe("entry typing", () => {
         expect(entryType(entry("WICK WARDEN", [["Cost", "1,000 xp"]], ["Lanterns"]))).not.toBe(
             "specialAbility",
         );
+    });
+
+    it("reads a field line set as a heading under an entry as that entry's field", () => {
+        const power = entry(
+            "EMBER STORM",
+            [
+                ["Value", "500 xp"],
+                ["Sustained", "No"],
+            ],
+            ["Embers"],
+        );
+        const [joined, ...rest] = joinFieldHeadings([
+            power,
+            // The profile's quality line, set in the heading face, took the
+            // power's next fields with it.
+            entry(
+                "SPECIAL: BLAST (PR), GLOW",
+                [["Focus Power", "Difficult (-10) Willpower test"]],
+                ["Embers", "EMBER STORM"],
+            ),
+            entry("CINDER WARD", [["Value", "200 xp"]], ["Embers"]),
+        ]);
+        expect(joined?.fields).toEqual([
+            ["Value", "500 xp"],
+            ["Sustained", "No"],
+            ["SPECIAL", "BLAST (PR), GLOW"],
+            ["Focus Power", "Difficult (-10) Willpower test"],
+        ]);
+        expect(rest.map((e) => e.heading.text)).toEqual(["CINDER WARD"]);
+        // A heading naming its kind before its name is an entry of its own.
+        expect(
+            joinFieldHeadings([
+                power,
+                entry("TALENT: WARM HAND", [["Prerequisites", "None"]], ["Embers", "EMBER STORM"]),
+            ]).map((e) => e.heading.text),
+        ).toEqual(["EMBER STORM", "TALENT: WARM HAND"]);
+        // A colon in a heading of its own section is the heading's text.
+        expect(
+            joinFieldHeadings([power, entry("LAMPS: A HISTORY", [], ["Embers"])]).map((e) => e.heading.text),
+        ).toEqual(["EMBER STORM", "LAMPS: A HISTORY"]);
+    });
+
+    it("types no power from the key explaining each power's fields", () => {
+        expect(
+            entryType(
+                entry("LAYOUT OF A POWER", [
+                    ["Name", "The power's name."],
+                    ["Value", "The experience the power costs."],
+                    ["Focus Power", "The test that activates the power."],
+                    ["Sustained", "Whether the power may be sustained."],
+                ]),
+            ),
+        ).toBeNull();
     });
 
     it("types by fields first", () => {
@@ -3487,6 +3544,54 @@ describe("entry detection", () => {
                 10,
             ),
         ).toEqual([]);
+    });
+
+    it("reads a heading's large lead word at its line's size only where the page's headings are set that way", () => {
+        const bold = (text: string, pageIndex: number, x: number, y: number, size: number): IRTextRun => ({
+            pageIndex,
+            band: 0,
+            x,
+            y,
+            width: 6 * text.length,
+            height: size,
+            text,
+            font: "f",
+            weight: "bold",
+            italic: false,
+            size,
+            sizeBucket: 0,
+            column: 0,
+            indent: 0,
+            renderOrder: 0,
+        });
+        // "BLEAK" at the large size advances only as far as the small size
+        // needs; the page's other bold headings are wholly at the small size.
+        const page = (p: number): IRTextRun[] => [
+            // A section heading wholly at the large size says nothing of the entries' level.
+            bold("SAMPLE", p, 60, 750, 11),
+            bold("FEVERS", p, 110, 750, 11),
+            bold("BLEAK", p, 60, 700, 11),
+            bold("FEVER", p, 90, 700, 7.75),
+            bold("DIM GLOW", p, 60, 650, 7.75),
+            bold("PALE GLOW", p, 60, 600, 7.75),
+        ];
+        const leadSize = (lines: ReturnType<typeof buildLines>, p: number): number | undefined =>
+            lines.find((l) => l.pageIndex === p && l.text.startsWith("BLEAK"))?.runs[0]?.size;
+        const lines = buildLines(
+            irOf(
+                [0, 1],
+                [
+                    ...page(0),
+                    ...page(1),
+                    // A heading setting a later word large ("SOFT" small, "LAMP"
+                    // large): the page's headings mix the sizes word by word.
+                    bold("SOFT", 1, 60, 550, 7.75),
+                    bold("LAMP", 1, 90, 550, 11),
+                ],
+            ),
+        );
+        expect(leadSize(lines, 0)).toBe(7.75);
+        expect(leadSize(lines, 1)).toBe(11);
     });
 
     it("does not nest headings under the last name of a contents list", () => {
