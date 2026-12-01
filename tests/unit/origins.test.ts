@@ -1709,11 +1709,8 @@ describe("origins a table lists by name", () => {
         expect((later[0]?.grants["specialAbilities"] as unknown[]).length).toBe(3);
         expect(ash?.modifiers).toEqual({ perception: 5 });
         expect(ash?.grants["talents"]).toEqual([{ name: "Paranoia", specialization: "" }]);
-        expect(ash?.grants["skills"]).toEqual([
-            { name: "Scrutiny", specialization: "", level: "known" },
-            { name: "Common Lore", specialization: "Ash", level: "basic" },
-            { name: "Scrutiny", specialization: "", level: "basic" },
-        ]);
+        // Skills it lets the character use as basic ones are no training: no level of the schema's grants them.
+        expect(ash?.grants["skills"]).toEqual([{ name: "Scrutiny", specialization: "", level: "known" }]);
         // A second skills heading opens another origin's rules, its title unread.
         const unread = [listed("Ash Kin")];
         withOwnRules(unread, [

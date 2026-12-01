@@ -2006,11 +2006,12 @@ const EFFECT_LABEL = /^effects?$/iu;
 const GRANTING =
     /\b(?:gains?|begins?\s+(?:the\s+game|play)\s+with|starts?\s+(?:the\s+game|play)\s+with)\s+/iu;
 
-/** "… treat A, B and C as Basic Skills": skills the character may use as basic ones. */
-const AS_BASIC = /\btreats?\s+(?<list>.+?)\s+as\s+basic\s+skills?\b/iu;
-
-/** The level the schema gives a skill an origin lets the character use untrained, as a basic one. */
-const BASIC_SKILL_LEVEL = "basic";
+/**
+ * "… treat A, B and C as Basic Skills": skills the character may use
+ * untrained. The schema's skill grants are levels of training, none of them
+ * untrained, so such a sentence grants no skill; the ability's text keeps it.
+ */
+const AS_BASIC = /\btreats?\s+.+?\s+as\s+(?:an?\s+)?basic\s+skills?\b/iu;
 
 /**
  * The items a sentence grants after its granting verb ("… gain the A and B
@@ -2042,8 +2043,8 @@ function grantedItems(sentence: string): { items: string[]; kind: "skill" | "tal
 /**
  * What one ability's rules grant: the talents and skills a sentence gives
  * ("You begin play with the A and B talents", "You start the game with
- * Common Lore (X) (Int)": a skill by its characteristic tag), the skills it
- * lets the character use as basic ones, and the characteristics it changes.
+ * Common Lore (X) (Int)": a skill by its characteristic tag), and the
+ * characteristics it changes.
  */
 function abilityGrants(rules: string): {
     skills: JsonObject[];
@@ -2053,18 +2054,7 @@ function abilityGrants(rules: string): {
     const skills: JsonObject[] = [];
     const talents: JsonObject[] = [];
     for (const sentence of rules.replace(PAGE_REFERENCE, "").split(/(?<=[.!?])\s+/u)) {
-        const basic = AS_BASIC.exec(sentence)?.groups?.["list"];
-        if (basic !== undefined) {
-            for (const item of splitTopLevel(grantSentence(basic), LIST_SEPARATOR)) {
-                skills.push(
-                    ...skillGrants(withoutCharacteristicTag(item.trim().replace(/^the\s+/iu, ""))).map(
-                        (s) => ({
-                            ...s,
-                            level: BASIC_SKILL_LEVEL,
-                        }),
-                    ),
-                );
-            }
+        if (AS_BASIC.test(sentence)) {
             continue;
         }
         const granted = grantedItems(sentence);
