@@ -3413,6 +3413,30 @@ describe("entry detection", () => {
     });
     const body = "Lorem glow text that fills the body style with plenty of characters.";
 
+    it("reads a capitals heading set in another weight of a family that sets headings", () => {
+        const bold = (text: string, y: number, font: string, size: number): IRTextRun => ({
+            ...run(text, y, font, size),
+            weight: "bold",
+        });
+        const ir = irOf(
+            [0],
+            [
+                bold("SAMPLE FEVERS", 760, "lampserif-semibold-sc", 11.25),
+                run(body, 740, "b", 10),
+                // Small capitals below body size: one in the family's bold, its siblings semibold.
+                bold("BLEAK FEVER", 700, "lampserif-bold-sc", 7.75),
+                run(body, 680, "b", 10),
+                bold("DIM FEVER", 640, "lampserif-semibold-sc", 7.75),
+                run(body, 620, "b", 10),
+            ],
+        );
+        expect(detectEntries(ir, new Set()).map((e) => e.heading.text)).toEqual([
+            "SAMPLE FEVERS",
+            "BLEAK FEVER",
+            "DIM FEVER",
+        ]);
+    });
+
     it("writes the document in the chosen target schema", () => {
         const ir = irOf(
             [0],

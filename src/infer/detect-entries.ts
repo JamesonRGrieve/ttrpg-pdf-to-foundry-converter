@@ -275,20 +275,33 @@ function visibleRuns(line: TextLine): IRTextRun[] {
 /** Font + weight: a heading may set single glyphs larger (initials, markers) and stay one style. */
 const faceOf = (r: IRTextRun): string => `${r.font}|${r.weight}`;
 
+/** Weight words a font's name may carry ("…-SemiBold", "…Bold"): the family is the name without them. */
+const WEIGHT_WORD = /[-_ ]?(?:extra|ultra|semi|demi)?(?:bold|black|heavy|medium|regular|light|thin|book)/giu;
+
+/**
+ * A face's family key: its font name without weight words, with its weight
+ * class. Two weights of one family setting the same capitals (a heading set
+ * bold beside its siblings set semibold) share it.
+ */
+const familyOf = (face: string): string => {
+    const [font = "", weight = ""] = face.split("|");
+    return `family:${font.toLowerCase().replace(WEIGHT_WORD, "")}|${weight}`;
+};
+
 /** A small-size capitals heading is at most this many characters. */
 const MAX_CAPS_HEADING_LENGTH = 40;
 /** A word followed by a colon: a field label. */
 const LABEL_COLON = /\p{L}\s*:/u;
 
 /**
- * A short line of capitals in a face that sets headings elsewhere in the
- * document is a heading at any point size: a small-caps face prints its
+ * A short line of capitals in a face (or another weight of a family) that
+ * sets headings elsewhere in the document is a heading at any point size: a small-caps face prints its
  * capitals at a smaller nominal size than body text. A labelled value set in
  * the same capitals ("CREW: DRIVER") is a field, not a heading.
  */
 function capsHeading(line: TextLine, face: string, headingFaces: ReadonlySet<string>): boolean {
     return (
-        headingFaces.has(face) &&
+        (headingFaces.has(face) || headingFaces.has(familyOf(face))) &&
         line.text.length <= MAX_CAPS_HEADING_LENGTH &&
         !LABEL_COLON.test(line.text) &&
         (!TITLE_CASED_WORD.test(line.text) || capitalsCaseLost(line.text))
@@ -1006,6 +1019,7 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
         const first = visibleRuns(line)[0];
         if (first !== undefined && headingOf(line, body, marginal(line)) !== null) {
             headingFaces.add(faceOf(first));
+            headingFaces.add(familyOf(faceOf(first)));
         }
     }
     const columnRights = new Map<string, number[]>();
