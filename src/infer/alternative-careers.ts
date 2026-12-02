@@ -149,17 +149,6 @@ function requirementsOf(text: string): JsonObject[] {
     return out;
 }
 
-/** Where an entry or a table sits in reading order: page, text column, then down the page. */
-const order = (pageIndex: number, column: number, y: number): number[] => [pageIndex, column, -y];
-const before = (a: number[], b: number[]): boolean => {
-    for (let i = 0; i < a.length; i++) {
-        if ((a[i] ?? 0) !== (b[i] ?? 0)) {
-            return (a[i] ?? 0) < (b[i] ?? 0);
-        }
-    }
-    return false;
-};
-
 /** A table of an alternative career's ranks: a rank number, its title and the XP it starts at. */
 function titledRanks(table: AdvancementTable): { rank: number; title: string; minXp: number | null }[] {
     const xpCol = table.headers.findIndex((h) => /\bxp\b/iu.test(h));
@@ -181,7 +170,7 @@ function titledRanks(table: AdvancementTable): { rank: number; title: string; mi
 
 /**
  * The document's alternative careers and the advancement tables printed with
- * each, up to the next one's entry (or a few pages on). Their ranks are
+ * each: those nearer its fields than any other path's. Their ranks are
  * numbered on the host career's scale; the advances serve every rank of the
  * path, so they open at its first.
  */
@@ -246,19 +235,30 @@ export function readAlternativeCareers(
               }
             : anchor;
     };
-    const at = (e: Entry): number[] => order(e.heading.pageIndex, e.heading.column ?? 0, e.heading.y ?? 0);
+    const owner = new Map<AdvancementTable, number>();
+    for (const t of tables) {
+        let best: { k: number; distance: number; before: boolean } | undefined;
+        for (const [k, { entry }] of found.entries()) {
+            const distance = Math.abs(t.pageIndex - entry.heading.pageIndex);
+            const printedBefore = entry.heading.pageIndex <= t.pageIndex;
+            if (
+                distance <= TABLE_PAGE_REACH &&
+                (best === undefined ||
+                    distance < best.distance ||
+                    (distance === best.distance && printedBefore && !best.before))
+            ) {
+                best = { k, distance, before: printedBefore };
+            }
+        }
+        if (best !== undefined) {
+            owner.set(t, best.k);
+        }
+    }
     return found.map(({ entry, host, rank }, k) => {
         const anchor = anchors[k] ?? entry;
-        const next = anchors[k + 1];
-        // Its tables lie in its section: from its title to the next one's.
-        const own = tables.filter((t) => {
-            const where = order(t.pageIndex, t.column, t.top);
-            return (
-                !before(where, at(anchor)) &&
-                (next === undefined ? true : before(where, at(next))) &&
-                t.pageIndex <= entry.heading.pageIndex + TABLE_PAGE_REACH
-            );
-        });
+        // Its tables are those nearer its fields than any other path's, by
+        // page (a tie goes to the path printed before the table), within a few pages.
+        const own = tables.filter((t) => owner.get(t) === k);
         const naming = namingOf(k);
         // The prose from its naming heading to its fields: where a rank table's cells read as text.
         const between = entries.slice(index.get(anchor) ?? 0, (index.get(entry) ?? 0) + 1);
