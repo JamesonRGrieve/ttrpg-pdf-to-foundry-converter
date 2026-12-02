@@ -1893,19 +1893,131 @@ export function readLabelledOrigins(
         grants: {},
         modifiers: {},
     });
+    // Rules every origin of a list shares, printed once before them under a
+    // heading closing on "rules" with wound or Fate fields: each origin after
+    // it, within a few pages, takes them, with what its own prose grants.
+    let shared: { grants: JsonObject; pageIndex: number } | null = null;
+    const withShared = (r: OriginPathReading, pageIndex: number): OriginPathReading => {
+        if (shared === null || pageIndex - shared.pageIndex > SHARED_RULES_REACH) {
+            return r;
+        }
+        const own = abilityGrants(r.description);
+        const grants: JsonObject = { ...shared.grants };
+        // A shared rule the origin's prose withholds ("do not benefit from the <Rule>").
+        const withheld = [...r.description.matchAll(WITHHELD)].map((m) => letters(m[1] ?? "").toLowerCase());
+        const abilities = (shared.grants["specialAbilities"] ?? []) as { name: string }[];
+        if (withheld.length > 0 && abilities.length > 0) {
+            grants["specialAbilities"] = abilities.filter(
+                (a) => !withheld.includes(letters(a.name).toLowerCase()),
+            );
+        }
+        if (own.talents.length > 0) {
+            grants["talents"] = own.talents;
+        }
+        if (own.skills.length > 0) {
+            grants["skills"] = own.skills;
+        }
+        const wounds = WOUNDS_REDUCED.exec(r.description);
+        const formula = grants["woundsFormula"];
+        if (wounds !== null && typeof formula === "string") {
+            grants["woundsFormula"] = formula.replace(/^(\d+)/u, (n) =>
+                String(Number(n) - Number(wounds[1])),
+            );
+        }
+        const fate = FATE_ADDED.exec(r.description);
+        const added = fate === null ? 0 : (COUNT_WORDS[(fate[1] ?? "").toLowerCase()] ?? Number(fate[1]));
+        return {
+            ...r,
+            grants,
+            modifiers: own.modifiers,
+            ...(added > 0 ? { resources: { ...r.resources, fate: added } } : {}),
+        };
+    };
     return entries.flatMap((entry): OriginPathReading[] => {
+        if (
+            SHARED_RULES.test(entry.heading.text) &&
+            entry.fields.some(([label]) => ["wounds", "fate"].includes(labelField(label) ?? ""))
+        ) {
+            shared = { grants: sharedRules(entry.fields), pageIndex: entry.heading.pageIndex };
+            return [];
+        }
         const own = ORIGIN_LABEL.exec(entry.heading.text)?.[1]?.trim();
         // A labelled heading the text layer ran into the entry before reads as its field.
-        const fielded = entry.fields
+        const names = entry.fields
             .filter(([label, value]) => /^\s*origin\s*$/iu.test(label) && letters(value).length > 0)
-            .map(([, value]) => reading(value.trim(), entry.heading.pageIndex, ""));
+            .map(([, value]) => value.trim());
+        // A sentence naming a labelled origin the entry ran into is that origin's.
+        const sentences = entry.body.split(/(?<=[.!?])\s+/u);
+        const naming =
+            (name: string): ((s: string) => boolean) =>
+            (s) =>
+                letters(s).includes(letters(name));
+        const fielded = names.map((name) =>
+            reading(name, entry.heading.pageIndex, sentences.filter(naming(name)).join(" ")),
+        );
+        const body = sentences.filter((s) => !names.some((name) => naming(name)(s))).join(" ");
         return [
             ...(own === undefined || letters(own).length === 0
                 ? []
-                : [reading(own, entry.heading.pageIndex, entry.body)]),
+                : [reading(own, entry.heading.pageIndex, names.length > 0 ? body : entry.body)]),
             ...fielded,
-        ];
+        ].map((r) => withShared(r, entry.heading.pageIndex));
     });
+}
+
+/** A heading over rules a list of origins shares ("<Kind> Origin Rules"). */
+const SHARED_RULES = /\brules\s*$/iu;
+
+/** A sentence withholding a shared rule from one origin: "do not benefit from the <Rule> (Trait)". */
+const WITHHELD =
+    /\b(?:do|does)\s+not\s+(?:benefit\s+from|gain|receive)\s+the\s+([^.,;(]+?)\s*(?:\((?:trait|talent|ability)\)|trait\b|talent\b|ability\b)/giu;
+
+/** "Reduce their starting Wounds by 1": a cut to the shared starting wounds. */
+const WOUNDS_REDUCED = /\breduces?\s+(?:their|its|his|her)\s+starting\s+wounds\s+by\s+(\d+)/iu;
+
+/** "One additional Fate Point". */
+const FATE_ADDED = /\b(\d+|one|two|three)\s+additional\s+fate\s+points?\b/iu;
+
+/** Small counts printed as words. */
+const COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3 };
+
+/** Pages past its shared rules an origin of the list may stand. */
+const SHARED_RULES_REACH = 3;
+
+/** A label's own kind tag ("Fit for Purpose (Trait)"): no part of the rule's name. */
+const KIND_TAG = /\s*\((?:trait|talent|ability)\)\s*$/iu;
+
+/** A Fate band printed as a sentence: "1–5 means 1 Fate Point", "10 grants 3". */
+const FATE_BAND = /(\d+)(?:\s*[-–—]\s*(\d+))?\s+(?:means|gives|grants|is|=)\s+(\d+)/giu;
+
+/**
+ * Shared origin rules as grants: the starting wounds a die and a number
+ * give, the Fate bands a sentence prints, and every other field as a named
+ * rule of its own.
+ */
+function sharedRules(fields: readonly [string, string][]): JsonObject {
+    const grants: JsonObject = {};
+    const abilities: JsonObject[] = [];
+    for (const [label, value] of fields) {
+        const kind = labelField(label);
+        if (kind === "wounds") {
+            const m = /(\d*)\s*d\s*(\d+)\s*\+\s*(\d+)/iu.exec(value);
+            if (m !== null) {
+                grants["woundsFormula"] = `${m[3]}+${m[1] || "1"}d${m[2]}`;
+            }
+        } else if (kind === "fate") {
+            const bands = [...value.matchAll(FATE_BAND)].map((b) => `(${b[1]}-${b[2] ?? b[1]}|=${b[3]})`);
+            if (bands.length >= 2) {
+                grants["fateFormula"] = bands.join(",");
+            }
+        } else {
+            abilities.push({ name: label.replace(KIND_TAG, "").trim(), description: value.trim() });
+        }
+    }
+    if (abilities.length > 0) {
+        grants["specialAbilities"] = abilities;
+    }
+    return grants;
 }
 
 /**
@@ -2004,14 +2116,25 @@ const EFFECT_LABEL = /^effects?$/iu;
 
 /** The verb phrase a granting sentence opens on, with its subject. */
 const GRANTING =
-    /\b(?:gains?|begins?\s+(?:the\s+game|play)\s+with|starts?\s+(?:the\s+game|play)\s+with)\s+/iu;
+    /\b(?:gains?|begins?\s+(?:the\s+game|play)\s+with|starts?\s+(?:(?:the\s+game|play)\s+)?with)\s+/iu;
 
 /**
  * "… treat A, B and C as Basic Skills": skills the character may use
  * untrained. The schema's skill grants are levels of training, none of them
  * untrained, so such a sentence grants no skill; the ability's text keeps it.
  */
-const AS_BASIC = /\btreats?\s+.+?\s+as\s+(?:an?\s+)?basic\s+skills?\b/iu;
+const AS_BASIC = /\btreats?\s+.+?\s+as\s+(?:an?\s+)?(?:untrained\s+)?basic\s+skills?\b/iu;
+
+/** The same, as a clause closing a sentence that grants something first ("…, and treat X as untrained Basic Skills"). */
+const AS_BASIC_CLAUSE =
+    /,?\s*(?:and\s+)?treats?\s+.+?\s+as\s+(?:an?\s+)?(?:untrained\s+)?basic\s+skills?\b/iu;
+
+/** A grant the character picks from ("one of the following Skills"; "for that specific Skill"): no fixed grant. */
+const CHOSEN_GRANT =
+    /\bone\s+of\s+the\s+following\b|\bthat\s+specific\b|\bof\s+(?:their|your|his|her)\s+choice\b/iu;
+
+/** One run of a mixed grant list closed by its kind ("A and B Skills, the C Talent"). */
+const KIND_RUN = /(.+?)\s+(skills?|talents?|traits?)\b(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*$)/giu;
 
 /**
  * The items a sentence grants after its granting verb ("… gain the A and B
@@ -2025,8 +2148,12 @@ function grantedItems(sentence: string): { items: string[]; kind: "skill" | "tal
         return null;
     }
     const clause = (
-        sentence.slice(at.index + at[0].length).split(/\s+and\s+(?=(?:reduce|increase|gain)\b)/iu)[0] ?? ""
+        sentence
+            .slice(at.index + at[0].length)
+            // The grant ends at a clause of another kind ("… talent, but reduce …").
+            .split(/\s+and\s+(?=(?:reduce|increase|gain)\b)|,\s*(?:but|as\s+well\s+as)\b|;/iu)[0] ?? ""
     )
+        .replace(/^training\s+in\s+/iu, "")
         .replace(/^the\s+/iu, "")
         .replace(/\.\s*$/u, "")
         .trim();
@@ -2038,6 +2165,31 @@ function grantedItems(sentence: string): { items: string[]; kind: "skill" | "tal
             .filter((i) => /^\p{Lu}/u.test(i) && !readsAsProse(i)),
         kind,
     };
+}
+
+/**
+ * A grant listing more than one kind, each run closed by its kind word
+ * ("gain training in the A Skill, the B Talent"): the items of each run, by
+ * kind. Null for a list of a single kind, which `grantedItems` reads.
+ */
+function mixedGrants(sentence: string): { items: string[]; kind: string }[] | null {
+    const at = GRANTING.exec(sentence);
+    if (at === null) {
+        return null;
+    }
+    const clause = sentence
+        .slice(at.index + at[0].length)
+        .split(/,\s*(?:but|as\s+well\s+as)\b|;|\s+and\s+(?=(?:reduce|increase|gain)\b)/iu)[0]
+        ?.replace(/^training\s+in\s+/iu, "")
+        .replace(/\.\s*$/u, "")
+        .trim();
+    const runs = [...(clause ?? "").matchAll(KIND_RUN)].map((m) => ({
+        items: splitTopLevel(grantSentence((m[1] ?? "").replace(/^the\s+/iu, "")), LIST_SEPARATOR)
+            .map((i) => i.trim().replace(/^the\s+/iu, ""))
+            .filter((i) => /^\p{Lu}/u.test(i) && !readsAsProse(i)),
+        kind: (m[2] ?? "").toLowerCase().replace(/s$/u, ""),
+    }));
+    return new Set(runs.map((r) => r.kind)).size > 1 ? runs : null;
 }
 
 /**
@@ -2053,8 +2205,23 @@ function abilityGrants(rules: string): {
 } {
     const skills: JsonObject[] = [];
     const talents: JsonObject[] = [];
-    for (const sentence of rules.replace(PAGE_REFERENCE, "").split(/(?<=[.!?])\s+/u)) {
-        if (AS_BASIC.test(sentence)) {
+    for (const whole of rules.replace(PAGE_REFERENCE, "").split(/(?<=[.!?])\s+/u)) {
+        if (CHOSEN_GRANT.test(whole)) {
+            continue;
+        }
+        const sentence = whole.replace(AS_BASIC_CLAUSE, "");
+        if (AS_BASIC.test(sentence) || !GRANTING.test(sentence)) {
+            continue;
+        }
+        const runs = mixedGrants(sentence);
+        if (runs !== null) {
+            for (const run of runs) {
+                if (run.kind === "talent") {
+                    talents.push(...run.items.flatMap(talentGrants));
+                } else if (run.kind === "skill") {
+                    skills.push(...run.items.flatMap((i) => skillGrants(withoutCharacteristicTag(i))));
+                }
+            }
             continue;
         }
         const granted = grantedItems(sentence);

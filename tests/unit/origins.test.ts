@@ -1772,3 +1772,96 @@ describe("origins a table lists by name", () => {
         expect(ash?.grants["fateFormula"]).toBe("(1-4|=2),(5-8|=3),(9-10|=3)");
     });
 });
+
+describe("origins sharing rules printed once before them", () => {
+    it("give each labelled origin the shared wounds, Fate and rules, with its own prose's grants", () => {
+        const fielded = (text: string, pageIndex: number, fields: [string, string][], body = ""): Entry => ({
+            ...entry(text, pageIndex, [], body),
+            fields,
+        });
+        const read = readLabelledOrigins(
+            [
+                fielded("Lamp World Origin Rules", 4, [
+                    ["Lamp Skills", "Lamp world characters treat Glow Lore as an untrained Basic Skill."],
+                    ["Steady Hand (Trait)", "Lamp world characters gain a +5 bonus to Tech-Use Tests."],
+                    ["Starting Wounds", "These characters start with 1d5+7 Wounds."],
+                    [
+                        "Fate Points",
+                        "Roll 1d10: 1–5 means 1 Fate Point; 6–9 gives 2 Fate Points; 10 grants 3 Fate Points.",
+                    ],
+                ]),
+                entry(
+                    "Origin: Wick Hold",
+                    4,
+                    [],
+                    "Characters originating from Wick Hold start with the Lamp Sense Talent.",
+                ),
+                entry(
+                    "Origin: Ash Reach",
+                    5,
+                    [],
+                    "Characters from Ash Reach reduce their starting Strength by 3 and reduce their starting Wounds by 1, but gain the Hardy and Ember Sight Talents, as well as one additional Fate Point.",
+                ),
+            ],
+            STEPS,
+        );
+        const [wick, ash] = read;
+        expect(read.map((r) => r.name)).toEqual(["Wick Hold", "Ash Reach"]);
+        expect(wick?.grants["woundsFormula"]).toBe("7+1d5");
+        expect(wick?.grants["fateFormula"]).toBe("(1-5|=1),(6-9|=2),(10-10|=3)");
+        expect((wick?.grants["specialAbilities"] as { name: string }[]).map((a) => a.name)).toEqual([
+            "Lamp Skills",
+            "Steady Hand",
+        ]);
+        expect(wick?.grants["talents"]).toEqual([{ name: "Lamp Sense", specialization: "" }]);
+        expect(ash?.modifiers).toEqual({ strength: -3 });
+        expect(ash?.grants["woundsFormula"]).toBe("6+1d5");
+        expect(ash?.resources).toEqual({ fate: 1 });
+        const [mixed, choosing, ranOn] = readLabelledOrigins(
+            [
+                fielded("Lamp World Origin Rules", 4, [
+                    ["Starting Wounds", "These characters start with 1d5+7 Wounds."],
+                ]),
+                entry(
+                    "Origin: Coil Spire",
+                    4,
+                    [],
+                    "Characters from Coil Spire gain training in the Glow Lore (Wicks) Skill, the Lamp Sense Talent, and treat Trade (Chandler) as untrained Basic Skills.",
+                ),
+                fielded(
+                    "Origin: Gauge Station",
+                    5,
+                    [["Origin", "Dial Reach"]],
+                    "Characters originating from a Gauge Station begin play with training in one of the following Skills: Glow Lore or Trade. They also gain the Talented Talent for that specific Skill. Characters originating from Dial Reach start with training in the Pilot (Lamp Barge) Skill.",
+                ),
+            ],
+            STEPS,
+        );
+        expect(mixed?.grants["skills"]).toEqual([
+            { name: "Glow Lore", specialization: "Wicks", level: "known" },
+        ]);
+        expect(mixed?.grants["talents"]).toEqual([{ name: "Lamp Sense", specialization: "" }]);
+        expect(choosing?.name).toBe("Gauge Station");
+        expect(choosing?.grants["skills"]).toBeUndefined();
+        expect(choosing?.grants["talents"]).toBeUndefined();
+        expect(ranOn?.name).toBe("Dial Reach");
+        expect(ranOn?.grants["skills"]).toEqual([
+            { name: "Pilot", specialization: "Lamp Barge", level: "known" },
+        ]);
+        const [withholding] = readLabelledOrigins(
+            [
+                fielded("Lamp World Origin Rules", 4, [
+                    ["Steady Hand (Trait)", "Lamp world characters gain a +5 bonus to Tech-Use Tests."],
+                    ["Starting Wounds", "These characters start with 1d5+7 Wounds."],
+                ]),
+                entry("Origin: Dim Vault", 4, [], "They do not benefit from the Steady Hand Trait."),
+            ],
+            STEPS,
+        );
+        expect(withholding?.grants["specialAbilities"]).toEqual([]);
+        expect(ash?.grants["talents"]).toEqual([
+            { name: "Hardy", specialization: "" },
+            { name: "Ember Sight", specialization: "" },
+        ]);
+    });
+});
