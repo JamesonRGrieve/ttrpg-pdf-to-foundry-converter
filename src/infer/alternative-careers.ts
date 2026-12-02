@@ -37,13 +37,24 @@ export interface AlternativeCareer {
  */
 function nameOf(heading: string): string {
     const words = heading.replace(/\s+/gu, " ").replace(BECOMING, "").trim().split(" ");
-    // A display initial set apart from the rest of its word ("S Ky Terror") is that word's.
-    const joined =
+    // A display initial set apart from the rest of its word ("S ky Terror")
+    // is that word's, with every lower-case fragment the rest broke into
+    // ("B at tlesuit Pilot"), up to the next capitalised word.
+    const initial =
         words.length > 1 &&
         /^\p{Lu}$/u.test(words[0] ?? "") &&
-        !FUNCTION_WORDS.has((words[0] ?? "").toLowerCase())
-            ? [`${words[0]}${(words[1] ?? "").toLowerCase()}`, ...words.slice(2)]
-            : words;
+        !FUNCTION_WORDS.has((words[0] ?? "").toLowerCase());
+    const fragments = words.slice(1).findIndex((w) => !/^\p{Ll}/u.test(w));
+    const parts = 1 + Math.max(1, fragments < 0 ? words.length - 1 : fragments);
+    const joined = initial
+        ? [
+              words
+                  .slice(0, parts)
+                  .map((w, i) => (i === 0 ? w : w.toLowerCase()))
+                  .join(""),
+              ...words.slice(parts),
+          ]
+        : words;
     return titleCase(joined.join(" ").toUpperCase());
 }
 
