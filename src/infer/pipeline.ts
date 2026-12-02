@@ -45,6 +45,7 @@ import {
     CHARACTERISTICS,
     entryItem,
     entryType,
+    isSectionShell,
     joinPactGroups,
     joinFieldHeadings,
     joinSkillCharacteristics,
@@ -245,6 +246,8 @@ class EntityCollector {
     readonly warnings: string[] = [];
     /** Each ammunition's printed `Used With` line, by its name key (see `applyAmmunitionWeaponTypes`). */
     readonly usedWith = new Map<string, string>();
+    /** Ammunition read from its own entry with no `Used With` line (one shell of a section of shells), by name key. */
+    readonly ownEntryAmmunition = new Set<string>();
     readonly line: Line;
 
     constructor(
@@ -1961,6 +1964,8 @@ function extractEntries(
         )?.[1];
         if (type === "ammunition" && usedWith !== undefined) {
             out.usedWith.set(nameKey(item.name), usedWith);
+        } else if (type === "ammunition" && isSectionShell(entry)) {
+            out.ownEntryAmmunition.add(nameKey(item.name));
         }
         // An armour modification's `Used With` names the armour types it fits.
         // Else the section listing it may name the type ("Power Armour Customization").
@@ -3629,7 +3634,7 @@ const SHARED_PHYSICAL_FIELDS = ["cost", "weight", "availability", "craftsmanship
  */
 function withoutMixedCaptionGear(entities: readonly Entity[], loads: ReadonlySet<string>): Entity[] {
     const ammunition = new Map<string, Entity>();
-    // Only ammunition whose own entry says which weapons load it.
+    // Only ammunition whose own entry says which weapons load it, or is one shell of a section of shells.
     for (const e of entities) {
         if (e.fields["type"] === "ammunition" && loads.has(nameKey(String(e.fields["name"])))) {
             ammunition.set(singularKey(String(e.fields["name"])), e);
@@ -3714,7 +3719,7 @@ export function consolidate(
     prose: ReadonlyMap<string, string>,
     line: Line,
     log: Logger,
-    /** Ammunition whose entries say which weapons load them, by name key. */
+    /** Ammunition whose entries say which weapons load them, or that are shells of a section of shells, by name key. */
     loads: ReadonlySet<string> = new Set(),
 ): Entity[] {
     const richness = (e: Entity): number => JSON.stringify(e.fields).length;
@@ -3896,7 +3901,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         headedProse(detected),
         line,
         log,
-        new Set(out.usedWith.keys()),
+        new Set([...out.usedWith.keys(), ...out.ownEntryAmmunition]),
     );
     applyHeadedRules(entities, headedRules(detected), line);
     embedNpcItems(entities);

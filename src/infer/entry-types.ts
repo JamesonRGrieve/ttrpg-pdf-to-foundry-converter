@@ -321,6 +321,11 @@ function sectionType(sections: readonly string[]): { type: ItemType; section: st
     return null;
 }
 
+/** One shell of a section of shells ("Smoke Shell" under "Artillery Shells"): ammunition. */
+export function isSectionShell(entry: Entry): boolean {
+    return lastWord(entry.heading.text) === "shell" && lastWord(entry.sections.at(-1) ?? "") === "shells";
+}
+
 const lastWord = (text: string): string =>
     text
         .trim()
@@ -541,6 +546,9 @@ export function entryType(entry: Entry): ItemType | null {
         // …or list them under a "Weapons" label beside the rounds' availability.
         (fields.has("weapons") && [...fields.keys()].some((k) => /\bavailability\b/iu.test(k)));
     if (loads && /[^s]s\s*$/iu.test(heading)) {
+        return "ammunition";
+    }
+    if (isSectionShell(entry)) {
         return "ammunition";
     }
     const typed = sectionType(entry.sections);

@@ -1492,6 +1492,13 @@ describe("entry typing", () => {
                 ]),
             ),
         ).toBe("ammunition");
+        // …or is one shell of a section of shells; a heading of shells is no section of rounds.
+        expect(entryType(entry("GLARE SHELL", [["Effects", "Lights the area."]], ["Mortar Shells"]))).toBe(
+            "ammunition",
+        );
+        expect(entryType(entry("WICK PACK", [["Effects", "Carries wicks."]], ["Glare Shells"]))).not.toBe(
+            "ammunition",
+        );
         // A weapon's upgrade is named in the singular.
         expect(entryType(entry("GLOW SIGHT", [["Used with", "Lantern weapons."]]))).not.toBe("ammunition");
     });
