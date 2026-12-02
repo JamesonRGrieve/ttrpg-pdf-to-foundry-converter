@@ -321,7 +321,7 @@ function sectionType(sections: readonly string[]): { type: ItemType; section: st
     return null;
 }
 
-/** One shell of a section of shells ("Smoke Shell" under "Artillery Shells"): ammunition. */
+/** One shell of a section of shells ("Glare Shell" under "Mortar Shells"): ammunition. */
 export function isSectionShell(entry: Entry): boolean {
     return lastWord(entry.heading.text) === "shell" && lastWord(entry.sections.at(-1) ?? "") === "shells";
 }
