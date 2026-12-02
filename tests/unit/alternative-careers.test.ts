@@ -51,6 +51,15 @@ describe("alternative careers", () => {
                 ],
                 "4 Warden Tertius 2,000–2,999 5 Warden Secundus 3,000–5,999",
             ),
+            // A cost table whose header line read as a heading and its rows as prose.
+            entry(
+                "Characteristic Simple Intermediate Trained Expert",
+                10,
+                300,
+                10,
+                [],
+                "Willpower 100 250 500 750",
+            ),
             entry("ASH WALKER", 12, 700, 18, [], "Walkers cross the ash."),
             entry("Becoming an Ash walker", 12, 500, 12, [
                 ["Required Career", "Any except for Lamplighter."],
@@ -77,6 +86,9 @@ describe("alternative careers", () => {
             [4, "Warden Tertius", 2],
             [5, "Warden Secundus", 0],
         ]);
+        expect(warden?.careerAdvancement["characteristicCosts"]).toEqual({
+            willpower: { simple: 100, intermediate: 250, trained: 500, expert: 750 },
+        });
         // "Any except for …": every career but those; its advances are its own section's.
         const other = (walker?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
         expect(other["hostNames"]).toEqual(["*"]);

@@ -5,6 +5,7 @@ import {
     characteristicCosts,
     type KindOf,
     rankAdvances,
+    TIERS,
 } from "./career-advancement.ts";
 import type { Entry } from "./detect-entries.ts";
 import { CHARACTERISTICS } from "./entry-types.ts";
@@ -54,6 +55,31 @@ const brokenTitle = (text: string): boolean => {
         (words.length === 1 && text.trim().length <= 3)
     );
 };
+
+/** Entries past its fields the last path's section may run on. */
+const SECTION_REACH = 8;
+
+/** Whether a text names every characteristic cost tier: the header of a table of costs. */
+const namesTiers = (text: string): boolean => TIERS.every((t) => new RegExp(`\\b${t}\\b`, "iu").test(text));
+
+/** A characteristic and a cost at each tier, as a row of a cost table read into prose ("Lamplight 100 250 500 750"). */
+const COST_ROW = /(?<name>\p{L}[\p{L} ]*?)\s+(?<costs>\d[\d,]*(?:\s+\d[\d,]*){3})\b/gu;
+
+/** Each characteristic's cost at each tier, from rows of a cost table read into prose. */
+function proseCosts(text: string): JsonObject {
+    const out: JsonObject = {};
+    for (const m of text.matchAll(COST_ROW)) {
+        const words = (m.groups?.["name"] ?? "").trim().toLowerCase().split(/\s+/u);
+        const key = [words.slice(-2).join(" "), words.at(-1) ?? ""]
+            .map((n) => CHARACTERISTICS[n])
+            .find((k) => k !== undefined);
+        const figures = (m.groups?.["costs"] ?? "").split(/\s+/u).map((f) => Number(f.replace(/,/gu, "")));
+        if (key !== undefined && figures.length === TIERS.length) {
+            out[key] = Object.fromEntries(TIERS.map((t, i) => [t, figures[i] ?? 0]));
+        }
+    }
+    return out;
+}
 
 /** Pages past its entry an alternative career's tables may run on. */
 const TABLE_PAGE_REACH = 2;
@@ -272,8 +298,18 @@ export function readAlternativeCareers(
         const advances = own
             .filter((t) => t.kind === "advances")
             .flatMap((t) => rankAdvances(t.headers, t.rows, kindOf));
+        // Changed characteristic costs: a table of them, or one whose cells the
+        // page lost into prose under its header line, in the path's section.
+        const nextAnchor = anchors[k + 1];
+        const section = entries.slice(
+            index.get(anchor) ?? 0,
+            nextAnchor === undefined ? (index.get(entry) ?? 0) + SECTION_REACH : index.get(nextAnchor),
+        );
         const costs = Object.assign(
             {},
+            ...section
+                .filter((e) => namesTiers(`${e.heading.text} ${e.body}`))
+                .map((e) => proseCosts(e.body)),
             ...own.filter((t) => t.kind === "characteristics").map((t) => characteristicCosts(t.rows)),
         ) as JsonObject;
         const ranks = (
