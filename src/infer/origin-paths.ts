@@ -1984,7 +1984,7 @@ const COUNT_WORDS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3
 /** Pages past its shared rules an origin of the list may stand. */
 const SHARED_RULES_REACH = 3;
 
-/** A label's own kind tag ("Fit for Purpose (Trait)"): no part of the rule's name. */
+/** A label's own kind tag ("Steady Hand (Trait)"): no part of the rule's name. */
 const KIND_TAG = /\s*\((?:trait|talent|ability)\)\s*$/iu;
 
 /** A Fate band printed as a sentence: "1–5 means 1 Fate Point", "10 grants 3". */
