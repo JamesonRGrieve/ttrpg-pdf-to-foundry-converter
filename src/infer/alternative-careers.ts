@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { JsonObject, JsonValue } from "../types/entity.ts";
+import {
+    type AdvancementTable,
+    characteristicCosts,
+    type KindOf,
+    rankAdvances,
+} from "./career-advancement.ts";
+import type { Entry } from "./detect-entries.ts";
+import { CHARACTERISTICS } from "./entry-types.ts";
+import { FUNCTION_WORDS, titleCase } from "./names.ts";
+import type { OriginStepDef } from "./targets.ts";
+
+/**
+ * An alternative career: a path a character of a printed host career may
+ * take from one of its ranks on, replacing that career's advances. The book
+ * prints it as an entry whose fields name the career it requires ("Required
+ * Career: Lamplighter") and the rank it opens at ("Alternate Rank: 4 or
+ * higher"), with its own tables of rank titles, advances and changed
+ * characteristic costs after it.
+ */
+export interface AlternativeCareer {
+    name: string;
+    pageIndex: number;
+    description: string;
+    /** The schema's `careerAdvancement`, `alternativeTo` among it. */
+    careerAdvancement: JsonObject;
+    /** The tables read into it: no other career's. */
+    tables: Set<AdvancementTable>;
+}
+
+/**
+ * A path's name as its heading prints it, without "Becoming a", each word
+ * capitalised but inner function words: small capitals whose case the text
+ * layer lost ("Sister oblatia", "MeChaniCuS SeCuTor") read in title case.
+ */
+function nameOf(heading: string): string {
+    const words = heading.replace(/\s+/gu, " ").replace(BECOMING, "").trim().split(" ");
+    // A display initial set apart from the rest of its word ("S Ky Terror") is that word's.
+    const joined =
+        words.length > 1 &&
+        /^\p{Lu}$/u.test(words[0] ?? "") &&
+        !FUNCTION_WORDS.has((words[0] ?? "").toLowerCase())
+            ? [`${words[0]}${(words[1] ?? "").toLowerCase()}`, ...words.slice(2)]
+            : words;
+    return titleCase(joined.join(" ").toUpperCase());
+}
+
+/** Whether a title line breaks off before its end: on a function word, or as one short word. */
+const brokenTitle = (text: string): boolean => {
+    const words = text.trim().split(/\s+/u);
+    return (
+        FUNCTION_WORDS.has((words.at(-1) ?? "").toLowerCase()) ||
+        (words.length === 1 && text.trim().length <= 3)
+    );
+};
+
+/** Pages past its entry an alternative career's tables may run on. */
+const TABLE_PAGE_REACH = 2;
+
+/** A heading that says how to take the path ("Becoming a <Name>"): the name follows it. */
+const BECOMING = /^\s*becoming\s*(?:(?:an?|the)(?:\s+|$))?/iu;
+
+/** A label naming a rank ("Alternate Rank", "Rank"). */
+const RANK_LABEL = /\brank\b/iu;
+
+/** A label naming the experience a character must have spent ("Required Experience"). */
+const EXPERIENCE_LABEL = /\bexperience\b|\bxp\b/iu;
+
+/** A rank printed as a line of text: its number, title and the XP band it starts at ("4 Lamp Warden 2,000–2,999"). */
+const RANK_LINE =
+    /(?:^|\s)(?<rank>\d{1,2})\s+(?<title>\p{Lu}[\p{L}'’-]*(?:\s+[\p{L}'’-]+){0,5}?)\s+(?<xp>\d[\d,]*)\s*[-–—]\s*\d[\d,]*/gu;
+
+/** The ranks a run of prose prints as lines of a rank table whose cells the page lost. */
+function rankLines(text: string): { rank: number; title: string; minXp: number | null }[] {
+    return [...text.matchAll(RANK_LINE)].map((m) => ({
+        rank: Number(m.groups?.["rank"]),
+        title: titleCase((m.groups?.["title"] ?? "").trim()),
+        minXp: Number((m.groups?.["xp"] ?? "0").replace(/,/gu, "")),
+    }));
+}
+
+/** A label naming a requirement ("Other Requirements", "Requires"). */
+const REQUIREMENT_LABEL = /\brequire/iu;
+
+/**
+ * "Any except for A or B", "Any <kind of character> except A": every career
+ * but those. A qualifier on the kind of character ("Any Unlit …") stays
+ * in the printed requirements.
+ */
+const ANY =
+    /^\s*any\b(?:(?!\b(?:except|but)\b).)*?(?:\b(?:except|but)\b\s*\p{Ll}{0,2}for\s+(?<forRest>.+)|\b(?:except|but)\b\s+(?<rest>.+))?$/iu;
+
+/** Words a host career's printed name runs on into that qualify it ("… who are no longer …"). */
+const QUALIFIER = /\s+(?:who|that|which|if|when|with|only)\b.*$/iu;
+
+/** The career names a printed list holds: "A, B, or C" (each name its capitalised words). */
+function careerNames(text: string): string[] {
+    return text
+        .replace(/\.\s*$/u, "")
+        .split(/\s*,\s*|\s+or\s+|\s+and\s+/iu)
+        .map((item) =>
+            item
+                .replace(/^(?:and|or)\s+/iu, "")
+                .replace(QUALIFIER, "")
+                // A word the line broke at its hyphen ("Tech- Priest") is one word.
+                .replace(/(\p{L})-\s+(\p{L})/gu, "$1-$2")
+                .trim(),
+        )
+        .map((item) => {
+            const words: string[] = [];
+            for (const w of item.split(/\s+/u)) {
+                if (!/^\p{Lu}/u.test(w)) {
+                    break;
+                }
+                words.push(w);
+            }
+            return words.join(" ");
+        })
+        .filter((n) => n.length > 0);
+}
+
+/** "no more than 10 Insanity Points", "fewer than 5 Corruption Points": a ceiling on a track. */
+const TRACK_CEILING =
+    /\b(?<bound>no\s+more\s+than|at\s+most|fewer\s+than|less\s+than|under)\s+(?<points>\d+)\s+(?<track>insanity|corruption)\b/giu;
+
+/** "Willpower 40", "WP 35": a characteristic's minimum. */
+const CHARACTERISTIC_MINIMUM = /\b(?<name>[A-Za-z][A-Za-z ]{0,16}?)\s+(?<value>\d{2})\b/gu;
+
+/** The requirements a printed sentence states in the schema's terms. */
+function requirementsOf(text: string): JsonObject[] {
+    const out: JsonObject[] = [];
+    for (const m of text.matchAll(TRACK_CEILING)) {
+        const points = Number(m.groups?.["points"] ?? "0");
+        const strict = /fewer|less|under/iu.test(m.groups?.["bound"] ?? "");
+        const track = (m.groups?.["track"] ?? "").toLowerCase();
+        out.push({ type: track, key: track, max: strict ? points - 1 : points });
+    }
+    for (const m of text.matchAll(CHARACTERISTIC_MINIMUM)) {
+        const words = (m.groups?.["name"] ?? "").trim().toLowerCase().split(/\s+/u);
+        // The characteristic is the name's last one or two words ("a Willpower 40" → "willpower").
+        const key = [words.slice(-2).join(" "), words.at(-1) ?? ""]
+            .map((n) => CHARACTERISTICS[n])
+            .find((k) => k !== undefined);
+        if (key !== undefined) {
+            out.push({ type: "characteristic", key, value: Number(m.groups?.["value"]) });
+        }
+    }
+    return out;
+}
+
+/** Where an entry or a table sits in reading order: page, text column, then down the page. */
+const order = (pageIndex: number, column: number, y: number): number[] => [pageIndex, column, -y];
+const before = (a: number[], b: number[]): boolean => {
+    for (let i = 0; i < a.length; i++) {
+        if ((a[i] ?? 0) !== (b[i] ?? 0)) {
+            return (a[i] ?? 0) < (b[i] ?? 0);
+        }
+    }
+    return false;
+};
+
+/** A table of an alternative career's ranks: a rank number, its title and the XP it starts at. */
+function titledRanks(table: AdvancementTable): { rank: number; title: string; minXp: number | null }[] {
+    const xpCol = table.headers.findIndex((h) => /\bxp\b/iu.test(h));
+    return table.rows.flatMap((row) => {
+        const rank = row.map((c) => /^\s*(\d{1,2})\s*$/u.exec(c)?.[1]).find((r) => r !== undefined);
+        const title = row.find((c, i) => i !== xpCol && /\p{L}/u.test(c));
+        const xp = /\d[\d,]*/u.exec(row[xpCol] ?? "")?.[0];
+        return rank === undefined || title === undefined
+            ? []
+            : [
+                  {
+                      rank: Number(rank),
+                      title: titleCase(title.replace(/\s+/gu, " ").trim()),
+                      minXp: xp === undefined ? null : Number(xp.replace(/,/gu, "")),
+                  },
+              ];
+    });
+}
+
+/**
+ * The document's alternative careers and the advancement tables printed with
+ * each, up to the next one's entry (or a few pages on). Their ranks are
+ * numbered on the host career's scale; the advances serve every rank of the
+ * path, so they open at its first.
+ */
+export function readAlternativeCareers(
+    entries: readonly Entry[],
+    tables: readonly AdvancementTable[],
+    careerStep: OriginStepDef,
+    kindOf: KindOf,
+): AlternativeCareer[] {
+    const names = careerStep.labels.map((l) => new RegExp(`\\b${l}s?\\b`, "iu"));
+    const found = entries.flatMap((entry) => {
+        const host = entry.fields.find(
+            ([label]) => names.some((n) => n.test(label)) && label.trim().split(/\s+/u).length > 1,
+        );
+        // The rank it opens at, or the experience a character must have spent to take it.
+        const rank = entry.fields.find(([label]) => RANK_LABEL.test(label) || EXPERIENCE_LABEL.test(label));
+        return host === undefined || rank === undefined ? [] : [{ entry, host, rank }];
+    });
+    const index = new Map(entries.map((e, i) => [e, i] as const));
+    // Each one's section opens at its title: the largest heading between the
+    // previous one's fields and its own, within a few pages of them.
+    const anchors = found.map(({ entry }, k) => {
+        const i = index.get(entry) ?? 0;
+        const from = k === 0 ? 0 : (index.get(found[k - 1]?.entry ?? entry) ?? 0) + 1;
+        const span = entries
+            .slice(from, i + 1)
+            .filter((e) => e.heading.pageIndex >= entry.heading.pageIndex - TABLE_PAGE_REACH);
+        const size = Math.max(...span.map((e) => e.heading.size));
+        return span.find((e) => e.heading.size === size) ?? entry;
+    });
+    // Its name is the heading that says how to take it ("Becoming a <Name>")
+    // within its section; else its section's title.
+    const namingOf = (k: number): Entry => {
+        const entry = found[k]?.entry;
+        const anchor = anchors[k];
+        if (entry === undefined || anchor === undefined) {
+            return anchor ?? entries[0] ?? ({} as Entry);
+        }
+        const becoming = entries
+            .slice(index.get(anchor) ?? 0, (index.get(entry) ?? 0) + 1)
+            .reverse()
+            .find((e) => BECOMING.test(e.heading.text));
+        // "Becoming a" set as a line of its own: the name is the heading after it.
+        if (becoming !== undefined) {
+            const after = entries[(index.get(becoming) ?? 0) + 1];
+            return becoming.heading.text.replace(BECOMING, "").trim().length === 0 && after !== undefined
+                ? {
+                      ...becoming,
+                      heading: { ...becoming.heading, text: after.heading.text },
+                      body: after.body,
+                  }
+                : becoming;
+        }
+        // A title broken over lines ("Order of" / "the Lamp") reads on into the line after it.
+        const after = entries[(index.get(anchor) ?? 0) + 1];
+        return brokenTitle(anchor.heading.text) &&
+            after !== undefined &&
+            after.heading.pageIndex === anchor.heading.pageIndex
+            ? {
+                  ...anchor,
+                  heading: { ...anchor.heading, text: `${anchor.heading.text} ${after.heading.text}` },
+              }
+            : anchor;
+    };
+    const at = (e: Entry): number[] => order(e.heading.pageIndex, e.heading.column ?? 0, e.heading.y ?? 0);
+    return found.map(({ entry, host, rank }, k) => {
+        const anchor = anchors[k] ?? entry;
+        const next = anchors[k + 1];
+        // Its tables lie in its section: from its title to the next one's.
+        const own = tables.filter((t) => {
+            const where = order(t.pageIndex, t.column, t.top);
+            return (
+                !before(where, at(anchor)) &&
+                (next === undefined ? true : before(where, at(next))) &&
+                t.pageIndex <= entry.heading.pageIndex + TABLE_PAGE_REACH
+            );
+        });
+        const naming = namingOf(k);
+        // The prose from its naming heading to its fields: where a rank table's cells read as text.
+        const between = entries.slice(index.get(anchor) ?? 0, (index.get(entry) ?? 0) + 1);
+        const printedRanks = [
+            ...own.filter((t) => t.kind === "ranks").flatMap(titledRanks),
+            ...between.flatMap((e) => rankLines(`${e.heading.text} ${e.body}`)),
+        ].filter((r, i, all) => all.findIndex((o) => o.rank === r.rank) === i);
+        // The rank it opens at: printed, else the first of its titled ranks.
+        const printedRank = RANK_LABEL.test(rank[0]) ? /\d+/u.exec(rank[1])?.[0] : undefined;
+        const fromRank = Number(printedRank ?? printedRanks[0]?.rank ?? 1);
+        const advances = own
+            .filter((t) => t.kind === "advances")
+            .flatMap((t) => rankAdvances(t.headers, t.rows, kindOf));
+        const costs = Object.assign(
+            {},
+            ...own.filter((t) => t.kind === "characteristics").map((t) => characteristicCosts(t.rows)),
+        ) as JsonObject;
+        const ranks = (
+            printedRanks.length > 0 ? printedRanks : [{ rank: fromRank, title: "", minXp: null }]
+        ).map((r, i) => ({ ...r, advances: (i === 0 ? advances : []) as JsonValue[] }));
+        const hostText = host[1].trim();
+        const any = ANY.exec(hostText);
+        const except = any?.groups?.["forRest"] ?? any?.groups?.["rest"];
+        const requirementFields = entry.fields.filter(
+            ([label]) => label === host[0] || label === rank[0] || REQUIREMENT_LABEL.test(label),
+        );
+        const requirementsText = requirementFields.map(([l, v]) => `${l.trim()}: ${v.trim()}`).join(" ");
+        const others = entry.fields
+            .filter(([label]) => REQUIREMENT_LABEL.test(label) && label !== host[0])
+            .map(([, v]) => v)
+            .join(" ");
+        return {
+            name: nameOf(naming.heading.text),
+            pageIndex: naming.heading.pageIndex,
+            description: [naming.body, entry.body]
+                .filter((b, i, all) => b.trim().length > 0 && all.indexOf(b) === i)
+                .join("\n\n"),
+            tables: new Set(own),
+            careerAdvancement: {
+                characteristicCosts: costs,
+                rank1Advances: [],
+                ranks,
+                alternativeTo: {
+                    hosts: [],
+                    hostNames: any === null ? careerNames(hostText) : ["*"],
+                    excludedHostNames: except === undefined ? [] : careerNames(except),
+                    fromRank,
+                    requirements: requirementsOf(others),
+                    requirementsText,
+                },
+            },
+        };
+    });
+}

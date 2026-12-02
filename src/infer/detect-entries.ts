@@ -86,6 +86,9 @@ export interface Heading {
     size: number;
     style: string;
     pageIndex: number;
+    /** Where the heading's (first) line is set: its text column and baseline. */
+    column?: number;
+    y?: number;
 }
 
 export interface Entry {
@@ -483,7 +486,7 @@ export function headingOf(
     ) {
         return null;
     }
-    return { text: line.text, size, style, pageIndex: line.pageIndex };
+    return { text: line.text, size, style, pageIndex: line.pageIndex, column: line.column, y: line.y };
 }
 
 /** A line printed at the same place on at least this many pages is running page furniture. */

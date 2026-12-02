@@ -5,6 +5,7 @@ import type { IR, IRTextRun } from "../types/ir.ts";
 import { id16 } from "../util/hash.ts";
 import { byteCompare } from "../util/ordered.ts";
 import { escapeHtml, NOTE_MARKERS } from "../util/text.ts";
+import { readAlternativeCareers } from "./alternative-careers.ts";
 import { applyAmmunitionEffects, applyAmmunitionWeaponTypes, usedWithArmourTypes } from "./ammunition.ts";
 import { inferBookSlug, inferBookTitle } from "./book.ts";
 import {
@@ -3825,16 +3826,45 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     const inline = extractInlineWeapons(detected, out);
     log.info(`inline weapon profiles: ${inline}`);
     fitModifications(out.entities, line, book);
+    // Alternative careers take the tables printed with them; the careers they
+    // branch from are other documents, named by them.
+    const careerStepDef = target.originSteps.find((s) => s.key === target.careerStep);
+    const alternatives =
+        careerStepDef === undefined
+            ? []
+            : readAlternativeCareers(detected, advancement, careerStepDef, kindsOf(out.entities));
+    const alternativeTables = new Set(alternatives.flatMap((a) => [...a.tables]));
+    for (const alt of alternatives) {
+        if (careerStepDef === undefined) {
+            continue;
+        }
+        addOrigin(out, {
+            name: alt.name,
+            step: careerStepDef,
+            pageIndex: alt.pageIndex,
+            description: alt.description,
+            grants: {},
+            modifiers: {},
+        });
+        const system = out.entities.at(-1)?.fields["system"];
+        if (isJsonObject(system)) {
+            system["careerAdvancement"] = alt.careerAdvancement;
+        }
+    }
     attachCareerAdvancement(
         out.entities.filter((e) => {
             const system = e.fields["system"];
+            const advancement = isJsonObject(system) ? system["careerAdvancement"] : undefined;
             return (
                 isJsonObject(system) &&
                 target.careerStep !== undefined &&
-                system["step"] === target.careerStep
+                system["step"] === target.careerStep &&
+                !(isJsonObject(advancement) && isJsonObject(advancement["alternativeTo"]))
             );
         }),
-        target.careerStep === undefined ? advancement : [...advancement, ...rankCharts(ir)],
+        (target.careerStep === undefined ? advancement : [...advancement, ...rankCharts(ir)]).filter(
+            (t) => !alternativeTables.has(t),
+        ),
         kindsOf(out.entities),
         // Origins of the other steps, whose own advance tables they hold.
         out.entities.filter((e) => {
