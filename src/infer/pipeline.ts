@@ -2230,7 +2230,11 @@ function extractOriginPaths(
     const origins = [
         ...cited.filter((o) => !labels.has(labelKey(o.name))),
         ...[
-            ...headed,
+            // A heading naming an origin's open careers ("<Origin> Careers")
+            // makes no origin of that step where the name is read as one of another.
+            ...headed.filter(
+                (h) => !cited.some((c) => sameOrigin(c.name, h.name) && c.step.key !== h.step.key),
+            ),
             ...readLabelledOrigins(entries, out.target.originSteps),
             ...labelGranted(entries, out.target.originSteps, cited),
             ...readVariantOrigins(entries, out.target.originSteps),
