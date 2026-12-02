@@ -87,6 +87,12 @@ const TABLE_PAGE_REACH = 2;
 /** A heading that says how to take the path ("Becoming a <Name>"): the name follows it. */
 const BECOMING = /^\s*becoming\s*(?:(?:an?|the)(?:\s+|$))?/iu;
 
+/** Headings past a display title its continuation may stand, past overlaid copies. */
+const TITLE_COPY_REACH = 3;
+
+/** Prose closing on the opening line of a "Becoming a <Name>" heading the page read as text. */
+const BECOMING_CLOSE = /(?:^|[.!?\n]\s*)becoming\s+(?:an?\s+|the\s+)?(?<head>[^.!?\n]{1,60})$/iu;
+
 /** A label naming a rank ("Alternate Rank", "Rank"). */
 const RANK_LABEL = /\brank\b/iu;
 
@@ -241,20 +247,46 @@ export function readAlternativeCareers(
             .find((e) => BECOMING.test(e.heading.text));
         // "Becoming a" set as a line of its own: the name is the heading after it.
         if (becoming !== undefined) {
+            // Or broken off before its end ("Becoming an Order of" / "the Lamp"): it reads on.
             const after = entries[(index.get(becoming) ?? 0) + 1];
-            return becoming.heading.text.replace(BECOMING, "").trim().length === 0 && after !== undefined
+            const rest = becoming.heading.text.replace(BECOMING, "").trim();
+            return (rest.length === 0 || brokenTitle(rest)) && after !== undefined
                 ? {
                       ...becoming,
-                      heading: { ...becoming.heading, text: after.heading.text },
+                      heading: { ...becoming.heading, text: `${rest} ${after.heading.text}`.trim() },
                       body: after.body,
                   }
                 : becoming;
         }
-        // A title broken over lines ("Order of" / "the Lamp") reads on into the line after it.
-        const after = entries[(index.get(anchor) ?? 0) + 1];
-        return brokenTitle(anchor.heading.text) &&
-            after !== undefined &&
-            after.heading.pageIndex === anchor.heading.pageIndex
+        // "Becoming a <first line>" read as the close of the prose before a
+        // heading that wraps it ("… of the" / "Lamp Wardens"): the two lines are the name.
+        const section = entries.slice(index.get(anchor) ?? 0, (index.get(entry) ?? 0) + 1);
+        for (const e of [...section].reverse()) {
+            const before = entries[(index.get(e) ?? 0) - 1];
+            const opening = BECOMING_CLOSE.exec(before?.body.trim() ?? "")?.groups?.["head"];
+            if (opening !== undefined) {
+                return { ...e, heading: { ...e.heading, text: `${opening} ${e.heading.text}` } };
+            }
+        }
+        // A title broken over lines ("Order of" / "the Lamp") reads on into
+        // the line after it; a bodiless display title, into the next heading
+        // set in its face, past bodiless copies of it in another.
+        const at = index.get(anchor) ?? 0;
+        const sameFace = entries
+            .slice(at + 1, at + 1 + TITLE_COPY_REACH)
+            .find(
+                (e, i, all) =>
+                    e.heading.style === anchor.heading.style &&
+                    e.heading.size === anchor.heading.size &&
+                    all.slice(0, i).every((c) => c.body.trim().length === 0 && c.fields.length === 0),
+            );
+        const after = brokenTitle(anchor.heading.text)
+            ? entries[at + 1]
+            : anchor.body.trim().length === 0 && anchor.fields.length === 0
+              ? sameFace
+              : undefined;
+        const wraps = after !== undefined && after.heading.pageIndex === anchor.heading.pageIndex;
+        return wraps
             ? {
                   ...anchor,
                   heading: { ...anchor.heading, text: `${anchor.heading.text} ${after.heading.text}` },
