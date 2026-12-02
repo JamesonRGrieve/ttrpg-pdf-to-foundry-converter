@@ -232,7 +232,9 @@ export function parseVehicle(pairs: ReadonlyMap<string, string>): ParsedVehicle 
         }
     }
     // The printed type, in the schema's own words: its type, class and drive.
-    const printed = PRINTED_TYPES.find((t) => t.pattern.test(pairs.get("type") ?? ""));
+    // A text layer may run the value into the next label ("SpacecraftTactical Speed").
+    const typeText = (pairs.get("type") ?? "").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
+    const printed = PRINTED_TYPES.find((t) => t.pattern.test(typeText));
     if (printed !== undefined) {
         system["type"] = printed.type;
         system["vehicleClass"] = printed.vehicleClass;

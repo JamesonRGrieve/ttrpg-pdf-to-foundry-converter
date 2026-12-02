@@ -537,7 +537,9 @@ export function entryType(entry: Entry): ItemType | null {
     // weapon's upgrade is named in the singular.
     const loads =
         /\bweapons?\b/iu.test(fields.get("used with") ?? "") ||
-        /\bweapons?\b/iu.test(fields.get("available for") ?? "");
+        /\bweapons?\b/iu.test(fields.get("available for") ?? "") ||
+        // …or list them under a "Weapons" label beside the rounds' availability.
+        (fields.has("weapons") && [...fields.keys()].some((k) => /\bavailability\b/iu.test(k)));
     if (loads && /[^s]s\s*$/iu.test(heading)) {
         return "ammunition";
     }

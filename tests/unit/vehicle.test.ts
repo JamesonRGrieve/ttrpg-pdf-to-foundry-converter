@@ -53,6 +53,12 @@ describe("vehicle profiles", () => {
         });
     });
 
+    it("reads a printed type the text layer ran into the next label", () => {
+        const { kind, system } = parseVehicle(panelPairs("Type: SpacecraftTactical Speed: 18m"));
+        expect(kind).toBe("aircraft");
+        expect(system["vehicleClass"]).toBe("space");
+    });
+
     it("reads a carrying capacity of None as zero", () => {
         const { unparsed } = parseVehicle(panelPairs("CARRYING CAPACITY: None."));
         expect(unparsed).toEqual([]);

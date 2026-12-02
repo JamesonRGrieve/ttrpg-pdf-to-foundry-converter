@@ -1482,6 +1482,16 @@ describe("entry typing", () => {
     it("types rounds named as a plural and said to be used with weapons as ammunition", () => {
         expect(entryType(entry("GLOWSHOT ROUNDS", [["Used with", "Lantern weapons."]]))).toBe("ammunition");
         expect(entryType(entry("Wick Bolts", [["Available For", "Wick weapons (all)."]]))).toBe("ammunition");
+        // …or that list the weapons they load beside their availability.
+        expect(
+            entryType(
+                entry("WICK SHELLS", [
+                    ["Effects", "The weapon adds +1 to its Damage."],
+                    ["Weapons", "Any lantern."],
+                    ["Cost/Availability", "20 Thrones, Rare."],
+                ]),
+            ),
+        ).toBe("ammunition");
         // A weapon's upgrade is named in the singular.
         expect(entryType(entry("GLOW SIGHT", [["Used with", "Lantern weapons."]]))).not.toBe("ammunition");
     });

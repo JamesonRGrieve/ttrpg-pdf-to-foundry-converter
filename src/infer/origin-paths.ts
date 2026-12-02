@@ -1593,6 +1593,9 @@ export function withoutLabelReadings(origins: OriginPathReading[]): OriginPathRe
     return kept;
 }
 
+/** A field label only an item's profile prints. */
+const ITEM_PROFILE_LABEL = /\bavailability\b/iu;
+
 /** How far up an entry's sections the step naming it may be (its own section, or its parent's). */
 const STEP_SECTION_DEPTH = 2;
 
@@ -1608,7 +1611,12 @@ export function readEffectOrigins(
     steps: readonly OriginStepDef[],
 ): OriginPathReading[] {
     return entries.flatMap((entry): OriginPathReading[] => {
-        if (entry.fields.length === 0 || stepNamedIn(entry.heading.text, steps, true, false) !== undefined) {
+        if (
+            entry.fields.length === 0 ||
+            stepNamedIn(entry.heading.text, steps, true, false) !== undefined ||
+            // An item's profile (its availability printed) is no origin's rules.
+            entry.fields.some(([label]) => ITEM_PROFILE_LABEL.test(label))
+        ) {
             return [];
         }
         const step = entry.sections
