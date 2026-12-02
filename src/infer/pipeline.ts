@@ -538,6 +538,11 @@ const MIN_HELD_LETTERS = 4;
 /** A column header citing pages ("Page", "Pg."): its rows point to where each entry is printed. */
 const PAGE_HEADER = /^(?:pages?|pgs?\.?)$/iu;
 
+/** Fewest advances a headerless table with prose rows in it must hold to be an advance list. */
+const MIN_UNHEADED_ADVANCES = 10;
+/** The share of its rows (one in this many) a headerless table's advances must at least reach. */
+const UNHEADED_ADVANCE_SHARE = 3;
+
 function extractTables(
     ir: IR,
     out: EntityCollector,
@@ -680,18 +685,22 @@ function extractTables(
             const ranks = isRankTable(table.headers);
             // A table whose header row went unread (set in the body's face) is
             // an advance list when its rows read as advances: a cost, then a type.
+            // So is one whose rows are many advances beside prose the
+            // detector took into it (a column of text set alongside).
+            const unheadedAdvances =
+                table.headers.length === 0 && table.rows.length > 0
+                    ? rankAdvances(
+                          [],
+                          table.rows.map((r) =>
+                              [...r.cells].sort((a, b) => a.colIndex - b.colIndex).map((c) => c.text),
+                          ),
+                          () => null,
+                      ).length
+                    : 0;
             const unheaded =
-                table.headers.length === 0 &&
-                table.rows.length > 0 &&
-                rankAdvances(
-                    [],
-                    table.rows.map((r) =>
-                        [...r.cells].sort((a, b) => a.colIndex - b.colIndex).map((c) => c.text),
-                    ),
-                    () => null,
-                ).length *
-                    2 >
-                    table.rows.length;
+                unheadedAdvances * 2 > table.rows.length ||
+                (unheadedAdvances >= MIN_UNHEADED_ADVANCES &&
+                    unheadedAdvances * UNHEADED_ADVANCE_SHARE > table.rows.length);
             if (costs || ranks || unheaded || isAdvanceList(columnRoles(table).flatMap((r) => r ?? []))) {
                 toCareer = true;
                 advancement.push({

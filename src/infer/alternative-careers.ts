@@ -293,23 +293,38 @@ export function readAlternativeCareers(
               }
             : anchor;
     };
+    // Each table goes to the path whose fields are nearest it by page. A
+    // table as near two paths goes to the one printed before it, unless that
+    // one already holds a table no other path is as near and the other holds none.
     const owner = new Map<AdvancementTable, number>();
+    const nearest = new Map<AdvancementTable, number[]>();
     for (const t of tables) {
-        let best: { k: number; distance: number; before: boolean } | undefined;
-        for (const [k, { entry }] of found.entries()) {
-            const distance = Math.abs(t.pageIndex - entry.heading.pageIndex);
-            const printedBefore = entry.heading.pageIndex <= t.pageIndex;
-            if (
-                distance <= TABLE_PAGE_REACH &&
-                (best === undefined ||
-                    distance < best.distance ||
-                    (distance === best.distance && printedBefore && !best.before))
-            ) {
-                best = { k, distance, before: printedBefore };
-            }
+        const distances = found.map(({ entry }) => Math.abs(t.pageIndex - entry.heading.pageIndex));
+        const least = Math.min(...distances);
+        if (least <= TABLE_PAGE_REACH) {
+            nearest.set(
+                t,
+                distances.flatMap((d, k) => (d === least ? [k] : [])),
+            );
         }
-        if (best !== undefined) {
-            owner.set(t, best.k);
+    }
+    for (const [t, ks] of nearest) {
+        if (ks.length === 1 && ks[0] !== undefined) {
+            owner.set(t, ks[0]);
+        }
+    }
+    // Whether a path holds an advance table no other path is as near.
+    const sure = new Set([...owner].filter(([t]) => t.kind === "advances").map(([, k]) => k));
+    for (const [t, ks] of nearest) {
+        if (ks.length > 1) {
+            const before = ks.filter((k) => (found[k]?.entry.heading.pageIndex ?? 0) <= t.pageIndex).at(-1);
+            const bare = ks.find((k) => !sure.has(k));
+            owner.set(
+                t,
+                before !== undefined && sure.has(before) && bare !== undefined
+                    ? bare
+                    : (before ?? ks[0] ?? 0),
+            );
         }
     }
     return found.map(({ entry, host, rank }, k) => {
