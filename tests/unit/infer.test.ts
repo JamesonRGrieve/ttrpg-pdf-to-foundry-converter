@@ -125,6 +125,7 @@ import {
     dropCreatureGear,
     gearRuns,
     headedProse,
+    headingSpellings,
     headedRules,
     applyHeadedRules,
     nameKey,
@@ -5018,6 +5019,18 @@ describe("section-qualified table names", () => {
             "<p>A small lamp that burns for a whole night on one wick.</p>",
         );
         expect(prose.has(nameKey("Wick"))).toBe(false);
+        // A heading qualified in brackets keeps its prose under the name alone too, and spells the name.
+        const qualified = [
+            at("LAMP OF WICK (GLASS ORDER)", "A lamp and its wick kept by one order for a hundred years."),
+        ];
+        expect(headedProse(qualified).get(nameKey("Lamp of Wick"))).toBe(
+            "<p>A lamp and its wick kept by one order for a hundred years.</p>",
+        );
+        expect(headingSpellings(qualified).names.get(nameKey("Lampof Wick"))).toBe("Lamp of Wick");
+        // A heading whose words the prose never prints spells nothing.
+        expect(
+            headingSpellings([at("LAMPOF WICK", "Nothing about it here at all, in many words.")]).names.size,
+        ).toBe(0);
     });
 
     it("gives a ship component the labelled rules its catalogue heading prints as its effect", () => {

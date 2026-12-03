@@ -3511,14 +3511,66 @@ const MIN_PROSE_WORDS = 8;
  */
 export function headedProse(entries: readonly Entry[]): Map<string, string> {
     const out = new Map<string, string>();
-    for (const e of entries) {
-        const key = nameKey(cleanName(e.heading.text));
-        if (key !== "" && !out.has(key) && e.body.split(/\s+/u).length >= MIN_PROSE_WORDS) {
-            out.set(key, toHtml(e.body));
+    const prosed = entries.filter((e) => e.body.split(/\s+/u).length >= MIN_PROSE_WORDS);
+    // A heading may qualify its name ("Lamp Ward (Wick Order)"): its prose is
+    // the item's under the name alone too, where no heading prints that name.
+    for (const strip of [false, true]) {
+        for (const e of prosed) {
+            const name = cleanName(e.heading.text);
+            const key = nameKey(strip ? name.replace(TRAILING_QUALIFIER, "") : name);
+            if (key !== "" && !out.has(key)) {
+                out.set(key, toHtml(e.body));
+            }
         }
     }
     return out;
 }
+
+/** Words of three or more letters, lower-cased: a name's words checked against the prose. */
+const proseWords = (text: string): string[] =>
+    (text.toLowerCase().match(/\p{L}+/gu) ?? []).filter((w) => w.length >= MIN_CHECKED_WORD);
+
+/** Shortest word checked against the book's prose. */
+const MIN_CHECKED_WORD = 3;
+
+/** Headings' names by their letters, and the words the book's prose prints. */
+export interface HeadingSpellings {
+    names: Map<string, string>;
+    vocabulary: Set<string>;
+}
+
+/**
+ * Each heading's name, without a trailing qualifier, by its letters, where
+ * every word of it is one the book's prose prints: how the book spaces a
+ * name a table row's text layer runs together or breaks apart ("Lampof
+ * Wick", "Lam pof Wick").
+ */
+export function headingSpellings(entries: readonly Entry[]): HeadingSpellings {
+    const vocabulary = new Set(entries.flatMap((e) => proseWords(e.body)));
+    const names = new Map<string, string>();
+    for (const e of entries) {
+        const name = cleanName(e.heading.text).replace(TRAILING_QUALIFIER, "").trim();
+        const key = nameKey(name);
+        if (
+            key !== "" &&
+            !names.has(key) &&
+            /\s/u.test(name) &&
+            proseWords(name).every((w) => vocabulary.has(w))
+        ) {
+            names.set(key, name);
+        }
+    }
+    return { names, vocabulary };
+}
+
+/** A name's words, compared without case or punctuation. */
+const wordsOfName = (name: string): string =>
+    name
+        .toLowerCase()
+        .split(/\s+/u)
+        .map((w) => w.replace(/[^\p{L}\p{N}]+/gu, ""))
+        .filter((w) => w.length > 0)
+        .join(" ");
 
 /**
  * Each heading's labelled rules by the heading's name: a ship component a
@@ -3721,6 +3773,8 @@ export function consolidate(
     log: Logger,
     /** Ammunition whose entries say which weapons load them, or that are shells of a section of shells, by name key. */
     loads: ReadonlySet<string> = new Set(),
+    /** Headings' names by letters (`headingSpellings`): the spacing a table name's text layer lost. */
+    spellings: HeadingSpellings = { names: new Map(), vocabulary: new Set() },
 ): Entity[] {
     const richness = (e: Entity): number => JSON.stringify(e.fields).length;
     const entities = withShortenedRowsJoined(withoutMixedCaptionGear(read, loads));
@@ -3784,6 +3838,19 @@ export function consolidate(
     for (const e of merged) {
         const system = e.fields["system"];
         const key = nameKey(String(e.fields["name"]));
+        // A name whose words a heading of the same letters parts otherwise
+        // takes the heading's words.
+        // Only a name with a word the prose never prints, and no qualifier of its own.
+        const own = String(e.fields["name"]);
+        const headed = spellings.names.get(key);
+        if (
+            headed !== undefined &&
+            !/[()]/u.test(own) &&
+            wordsOfName(headed) !== wordsOfName(own) &&
+            proseWords(own).some((w) => !spellings.vocabulary.has(w))
+        ) {
+            e.fields["name"] = titleCase(headed);
+        }
         const html = descriptions.get(key) ?? (e.documentType === "Item" ? prose.get(key) : undefined);
         if (html !== undefined && isJsonObject(system) && isBlank(system["description"])) {
             system["description"] = { [line]: { value: html, chat: "", summary: "" } };
@@ -3902,6 +3969,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         line,
         log,
         new Set([...out.usedWith.keys(), ...out.ownEntryAmmunition]),
+        headingSpellings(detected),
     );
     applyHeadedRules(entities, headedRules(detected), line);
     embedNpcItems(entities);

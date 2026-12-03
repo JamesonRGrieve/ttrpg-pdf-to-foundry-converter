@@ -79,6 +79,24 @@ describe("detectTables", () => {
         expect(table?.rows.map((r) => r.cells[0]?.text)).toEqual(["Glow Lamp", "Wick", "Ember"]);
     });
 
+    it("reads once the letters a piece set back over the text before it reprints", () => {
+        const bold = { weight: "bold" as const };
+        const rows = [
+            [run("Name", 50, 700, 24, bold), run("Class", 150, 700, 24, bold), run("Wt", 250, 700, 12, bold)],
+            // "Gl" printed, then "Glow" set back over it.
+            [
+                run("Gl", 50, 688, 10),
+                run("Glow", 51, 688, 20),
+                run("Basic", 150, 688, 22),
+                run("2kg", 250, 688, 14),
+            ],
+            [run("Ember", 50, 676, 26), run("Basic", 150, 676, 22), run("3kg", 250, 676, 14)],
+            [run("Wick", 50, 664, 20), run("Basic", 150, 664, 22), run("1kg", 250, 664, 14)],
+        ].flat();
+        const [table] = detectTables(irOf(rows));
+        expect(table?.rows.map((r) => r.cells[0]?.text)).toEqual(["Glow", "Ember", "Wick"]);
+    });
+
     it("keeps a word of the text beside a table, ending short of a column, out of that column", () => {
         const bold = { weight: "bold" as const };
         const prose = { size: 10 };

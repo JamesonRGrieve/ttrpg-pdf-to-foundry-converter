@@ -58,6 +58,26 @@ export function wordBreakBetween(prev: string, next: string, gap: number, wordGa
     return gap > wordGap || (/[,.:;!?]$/u.test(prev) && /^\p{L}/u.test(next));
 }
 
+/**
+ * How many letters a run set back over the text before it reprints (a
+ * text layer may print "Ob" and then "Obli" over it): the longest start of
+ * the run's text the earlier text ends on, when the run reaches back at
+ * least half their width. Zero when it reprints none.
+ */
+export function reprintedLetters(before: string, text: string, width: number, gap: number): number {
+    if (gap >= 0 || text.length === 0 || width <= 0) {
+        return 0;
+    }
+    const letter = width / text.length;
+    for (let k = Math.min(before.length, text.length); k > 0; k--) {
+        const start = text.slice(0, k);
+        if (/\p{L}/u.test(start) && before.endsWith(start) && -gap >= (k * letter) / 2) {
+            return k;
+        }
+    }
+    return 0;
+}
+
 /** A word space, in the larger of two neighbours' sizes. */
 const WORD_SPACE_EM = 0.15;
 

@@ -6,7 +6,7 @@ import { columnAt } from "../util/columns.ts";
 import { numAsc } from "../util/ordered.ts";
 import { inMarginBand, inSideMargin, type MarginBands, marginBandsOf } from "../util/page-bands.ts";
 import { percentile } from "../util/stats.ts";
-import { NOTE_MARKERS, wordBreakBetween } from "../util/text.ts";
+import { NOTE_MARKERS, reprintedLetters, wordBreakBetween } from "../util/text.ts";
 import { headerRole, isAdvanceList, mergedHeaderRoles, normalizeHeader } from "./columns.ts";
 import { restoreWordSpaces } from "./names.ts";
 import { mergeContinuationRows } from "./row-merge.ts";
@@ -398,7 +398,12 @@ const WORD_GAP = 1.5;
 /** A cell's text may start this far left of its column's header edge (centred values). */
 const COLUMN_EDGE_TOLERANCE = 4;
 
-function joinText(a: string, b: string, gap: number): string {
+function joinText(a: string, b: string, gap: number, width = 0): string {
+    // A piece set back over the letters before it reprints them: read once.
+    const shared = reprintedLetters(a, b, width, gap);
+    if (shared > 0) {
+        return a + b.slice(shared);
+    }
     return wordBreakBetween(a, b, gap, WORD_GAP) ? `${a} ${b}` : a + b;
 }
 
@@ -658,7 +663,7 @@ function assignToColumns(runs: IRTextRun[], colBoundaries: number[]): TableCell[
                     ? cell.text
                         ? `${cell.text} ${r.text}`
                         : r.text
-                    : joinText(cell.text, r.text, r.x - end);
+                    : joinText(cell.text, r.text, r.x - end, r.width);
             cell.isHeader = cell.isHeader || r.weight === "bold";
             prevEnd.set(col, r.x + r.width);
         }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { IR, IRTextRun } from "../types/ir.ts";
-import { wordBreakBetween, wordSpace } from "../util/text.ts";
+import { reprintedLetters, wordBreakBetween, wordSpace } from "../util/text.ts";
 import type { DetectedTable, TableCell, TableRow } from "./types.ts";
 
 /**
@@ -49,10 +49,16 @@ function mergeFragmentedRuns(runs: IRTextRun[]): IRTextRun[] {
             next.font === current.font &&
             next.weight === current.weight
         ) {
-            // One cell; its pieces are words where a word space parts them.
-            current.text = wordBreakBetween(current.text, next.text, gap, wordSpace(current.size, next.size))
-                ? `${current.text} ${next.text}`
-                : current.text + next.text;
+            // One cell; its pieces are words where a word space parts them. A
+            // piece set back over the letters before it reprints them ("Ob"
+            // under "Obli"): they are read once.
+            const shared = reprintedLetters(current.text, next.text, next.width, gap);
+            current.text =
+                shared > 0
+                    ? current.text + next.text.slice(shared)
+                    : wordBreakBetween(current.text, next.text, gap, wordSpace(current.size, next.size))
+                      ? `${current.text} ${next.text}`
+                      : current.text + next.text;
             current.width = next.x + next.width - current.x;
         } else {
             if (current.text.length > 0) {
