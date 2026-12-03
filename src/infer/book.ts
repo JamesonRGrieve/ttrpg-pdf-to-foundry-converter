@@ -143,6 +143,10 @@ function rawTitle(ir: IR): string | null {
             return title;
         }
     }
+    const agreed = agreedMark(ir, pages);
+    if (agreed !== null) {
+        return agreed;
+    }
     const firstPage = pages[0] ?? 0;
     const pageRuns = ir.runs.filter((r) => r.pageIndex === firstPage);
     const largest = Math.max(...pageRuns.map((r) => r.size));
@@ -159,4 +163,81 @@ function rawTitle(ir: IR): string | null {
     // A lone word from a cover ("ROLE") is a fragment of its art or banner, not a title.
     const named = wordsOf(title).filter((w) => w.length >= CHECKED_WORD).length >= MIN_COVER_TITLE_WORDS;
     return named && readsAsTitle(title, vocabularyOff(firstPage)) ? title : null;
+}
+
+/** Pages from the end (the back cover) whose largest lines may print the title. */
+const BACK_PAGES = 2;
+/** Largest type sizes on such a page whose lines are read. */
+const DISPLAY_SIZES = 3;
+/** Fewest words a trademark read as a title runs to (a lone word is a logo or a line's name). */
+const MIN_MARK_WORDS = 2;
+
+/** Letters only, lower-cased, without a leading article: how two printings of one phrase are compared. */
+const lettersOf = (text: string): string =>
+    text
+        .trim()
+        .replace(/^the\s+/iu, "")
+        .toLowerCase()
+        .replace(/[^\p{L}]+/gu, "");
+
+/**
+ * The marks a trademark notice lists after its copyright sign ("© Lamp Co.
+ * Limited 2012. Lamp Lore, The Wick, the foregoing marks' respective logos
+ * …"): each comma-set phrase, without the
+ * owner the notice opens on (the name before "Limited") or a logo or device.
+ */
+export function noticeMarks(text: string): string[] {
+    const flat = text.replace(/\s+/gu, " ");
+    const at = flat.indexOf("©");
+    if (at < 0) {
+        return [];
+    }
+    const after = flat.slice(at + 1).split(/\band all associated\b/iu)[0] ?? "";
+    const owner = /^\s*(?:copyright\s+)?([^.]*?)\s+(?:limited|ltd|inc)\b[^.]*\.?/iu.exec(after);
+    const rest = owner === null ? after : after.slice(owner[0].length);
+    const ownerKey = owner === null ? "" : lettersOf(owner[1] ?? "");
+    return rest
+        .replace(/\ball rights reserved\.?/giu, "")
+        .split(",")
+        .map((m) => m.replace(/[*.]/gu, "").trim())
+        .filter(
+            (m) =>
+                (m.match(/\p{L}+/gu) ?? []).length >= MIN_MARK_WORDS &&
+                !/\b(?:logos?|devices?|marks?)\b/iu.test(m) &&
+                lettersOf(m) !== ownerKey,
+        );
+}
+
+/** A page's lines in its few largest type sizes, each size's runs read in order. */
+function displayLines(runs: readonly IRTextRun[]): string[] {
+    const sizes = [...new Set(runs.map((r) => r.size))].sort((a, b) => b - a).slice(0, DISPLAY_SIZES);
+    return sizes.map((size) =>
+        runs
+            .filter((r) => r.size === size)
+            .sort((a, b) => b.y - a.y || a.x - b.x)
+            .map((r) => r.text.trim())
+            .join(" "),
+    );
+}
+
+/**
+ * A trademark the notice lists that the book prints again on its own, as
+ * a running page label or a line of display type on its back cover: two
+ * printings agreeing on the book's name. Null when none does.
+ */
+function agreedMark(ir: IR, pages: readonly number[]): string | null {
+    const early = pages.slice(0, NOTICE_PAGES);
+    const marks = early.flatMap((p) => noticeMarks(pageText(ir.runs.filter((r) => r.pageIndex === p))));
+    if (marks.length === 0) {
+        return null;
+    }
+    // Not the cover, whose display type prints the line's own logo, a mark too.
+    const ends = pages.slice(-BACK_PAGES);
+    const printed = new Set(
+        [
+            ...ir.pages.flatMap((p) => p.edgeText),
+            ...ends.flatMap((p) => displayLines(ir.runs.filter((r) => r.pageIndex === p))),
+        ].map(lettersOf),
+    );
+    return marks.find((m) => printed.has(lettersOf(m))) ?? null;
 }

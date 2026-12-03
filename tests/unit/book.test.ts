@@ -6,6 +6,7 @@ import {
     metadataTitle,
     MAX_BOOK_SLUG,
     MAX_BOOK_TITLE,
+    noticeMarks,
     noticeTitle,
 } from "../../src/infer/book.ts";
 import { sourceBookLabel } from "../../src/infer/schema.ts";
@@ -143,6 +144,26 @@ describe("title sources", () => {
         expect(noticeTitle("Copyright © Wick Press 2012. The Lantern Codex and all marks.")).toBeNull();
         expect(noticeTitle("© Wick Press 2014. Lamp Lore, the foregoing marks.")).toBeNull();
         expect(noticeTitle("printed under licence by the wick guild © 2010")).toBeNull();
+    });
+});
+
+describe("titles two printings agree on", () => {
+    const notice =
+        "Copyright © Lamp Company Limited 2012. Lamp Company, Wick Lore, The Glass Lantern, the foregoing marks' respective logos, and all associated marks.";
+
+    it("lists a notice's marks without its owner, a logo or a lone word", () => {
+        expect(noticeMarks(notice)).toEqual(["Wick Lore", "The Glass Lantern"]);
+        expect(noticeMarks("No sign here.")).toEqual([]);
+    });
+
+    it("names the book by a notice mark its back cover prints again, not by one only the cover shows", () => {
+        const runs = [
+            run("WICK LORE", 0, 100, 700, 40),
+            run(notice, 1, 50, 100, 7),
+            run("body text", 2, 50, 400, 10),
+            run("THE GLASS LANTERN", 3, 100, 700, 30),
+        ];
+        expect(inferBookTitle(ir(null, runs))).toBe("The Glass Lantern");
     });
 });
 
