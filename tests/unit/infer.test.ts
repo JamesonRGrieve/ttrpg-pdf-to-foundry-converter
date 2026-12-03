@@ -708,6 +708,14 @@ describe("page numbering", () => {
         expect(printedPage(numbering, 10)).toBe("12");
     });
 
+    it("reads folios set in a font whose character codes are all shifted", () => {
+        // Each digit's code fifteen below its own: "1" set as '"'.
+        const shifted = (n: number): string =>
+            [...String(n)].map((d) => String.fromCodePoint((d.codePointAt(0) ?? 0) - 15)).join("");
+        const runs = [10, 11, 12, 13].map((p) => irRun(shifted(p - 1), p, 20));
+        expect(inferPageNumbering(irOf([10, 11, 12, 13], runs)).offset).toBe(-1);
+    });
+
     it("numbers a part of the book whose folios agree on their own offset by it", () => {
         // Pages 3–9 print folios two ahead; pages 20–25 five behind; two stray
         // numbers on pages 40–41 agree with each other and nothing else.

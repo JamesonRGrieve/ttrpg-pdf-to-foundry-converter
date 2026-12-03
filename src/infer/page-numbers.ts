@@ -38,11 +38,32 @@ export interface PageNumbering {
     regions: readonly NumberedRegion[];
 }
 
-export function inferPageNumbering(ir: IR): PageNumbering {
+/** Widest constant character shift tried on a folio set in a font whose codes are shifted. */
+const MAX_FOLIO_SHIFT = 40;
+
+/** The number a run's characters spell as digits under a code shift, or null. */
+function shiftedNumber(text: string, shift: number): number | null {
+    if (text.length === 0 || text.length > 4) {
+        return null;
+    }
+    let digits = "";
+    for (const ch of text) {
+        const code = (ch.codePointAt(0) ?? 0) - shift;
+        if (code < 0x30 || code > 0x39) {
+            return null;
+        }
+        digits += String.fromCodePoint(code);
+    }
+    return Number(digits);
+}
+
+/** Folio votes, offset → pages, reading each margin run's characters under a code shift. */
+function folioVotes(ir: IR, shift: number): Map<number, Set<number>> {
     const heights = new Map(ir.pages.map((p) => [p.pageIndex, p.height] as const));
     const votes = new Map<number, Set<number>>();
     for (const run of ir.runs) {
-        if (!/^\d{1,4}$/u.test(run.text)) {
+        const folio = shiftedNumber(run.text, shift);
+        if (folio === null) {
             continue;
         }
         const height = heights.get(run.pageIndex) ?? 0;
@@ -50,18 +71,39 @@ export function inferPageNumbering(ir: IR): PageNumbering {
         if (!inBand) {
             continue;
         }
-        const offset = Number(run.text) - run.pageIndex;
+        const offset = folio - run.pageIndex;
         const pages = votes.get(offset) ?? new Set<number>();
         pages.add(run.pageIndex);
         votes.set(offset, pages);
     }
+    return votes;
+}
+
+/** The best-supported offset among folio votes (ties → smallest). */
+function bestOffset(votes: ReadonlyMap<number, ReadonlySet<number>>): { offset: number; support: number } {
     let best = { offset: 1, support: 0 };
     for (const [offset, pages] of [...votes.entries()].sort((a, b) => numAsc(a[0], b[0]))) {
-        const support = pages.size;
-        if (support > best.support) {
-            best = { offset, support };
+        if (pages.size > best.support) {
+            best = { offset, support: pages.size };
         }
     }
+    return best;
+}
+
+export function inferPageNumbering(ir: IR): PageNumbering {
+    let votes = folioVotes(ir, 0);
+    // A book may set its furniture in a font whose character codes are all
+    // shifted by one amount (its folios then read as punctuation): where no
+    // plain folios agree, the shift whose folios agree on most pages reads them.
+    if (bestOffset(votes).support < MIN_AGREEING_PAGES) {
+        for (let shift = -MAX_FOLIO_SHIFT; shift <= MAX_FOLIO_SHIFT; shift++) {
+            const shifted = shift === 0 ? votes : folioVotes(ir, shift);
+            if (bestOffset(shifted).support > bestOffset(votes).support) {
+                votes = shifted;
+            }
+        }
+    }
+    const best = bestOffset(votes);
     // Without consistent folios, fall back to 1-based PDF page numbers.
     if (best.support < MIN_AGREEING_PAGES) {
         return { offset: 1, support: 0, regions: [] };
