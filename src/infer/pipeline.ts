@@ -60,6 +60,7 @@ import { applyDefaultIcons } from "./icons.ts";
 import { applyIdentifiers } from "./identifiers.ts";
 import { inlineWeapons } from "./inline-weapons.ts";
 import { withLigaturesJoined, withLostLettersRestored } from "./ligatures.ts";
+import { applyModificationEffects } from "./mod-effects.ts";
 import {
     cleanName,
     endsMidSentence,
@@ -3982,6 +3983,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     applyAmmunitionWeaponTypes(entities, out.usedWith);
     applyGrenadeTypes(entities);
     applyAmmunitionEffects(entities);
+    applyModificationEffects(entities);
     applyFocusSkillCharacteristics(entities);
     applyOriginPrerequisites(entities, target.originSteps);
     applyOrderTests(entities);
