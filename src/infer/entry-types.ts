@@ -86,14 +86,15 @@ const SECTION_TYPES: readonly [RegExp, ItemType][] = [
  * POWER)". Singular only, and never a bare "power" — "Resistance (Psychic
  * Powers)" and "Weapon Training (Power)" name what a talent covers.
  */
-const KIND_TAG = /\s*\((?:[^()]*\s)?(talent|trait|psychic power|psy power)\)\s*$/iu;
+const KIND_TAG = /\s*\((?:[^()]*\s)?(talent|trait|psychic power|psy power|navigator power)\)\s*$/iu;
 /** The same, leading the name: "TALENT: NAME", "NEW TALENT: NAME". */
-const KIND_PREFIX = /^(?:\p{L}+\s+)?(talent|trait|psychic power|psy power)\s*:\s*(?=\S)/iu;
+const KIND_PREFIX = /^(?:\p{L}+\s+)?(talent|trait|psychic power|psy power|navigator power)\s*:\s*(?=\S)/iu;
 const TAGGED_KINDS: Readonly<Record<string, ItemType>> = {
     talent: "talent",
     trait: "trait",
     "psychic power": "psychicPower",
     "psy power": "psychicPower",
+    "navigator power": "navigatorPower",
 };
 
 /** The kind a heading's tag names, if it carries one. */

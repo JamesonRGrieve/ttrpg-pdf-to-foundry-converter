@@ -2783,6 +2783,7 @@ describe("entry typing", () => {
         // What a talent covers is no tag.
         expect(headingKindTag("Resistance (Psychic Powers)")).toBeNull();
         expect(headingKindTag("Melee Weapon Training (Power)")).toBeNull();
+        expect(headingKindTag("THE LAMP UNBOUND (NAVIGATOR POWER)")).toBe("navigatorPower");
         expect(typeNamedBy("Table 2-1: Mutations")).toBe("mutation");
         expect(typeNamedBy("Weapons Upgrades")).toBe("weaponModification");
         expect(typeNamedBy("Armour Upgrades")).toBe("armourModification");
