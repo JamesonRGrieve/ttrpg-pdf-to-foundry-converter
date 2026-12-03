@@ -427,6 +427,15 @@ const PROFILES: Partial<Record<ItemType, readonly [Role, (s: string) => unknown]
  * label, page decoration, or a table that only mentions such items).
  */
 export function rowType(type: ItemType, cells: RowCells): ItemType | null {
+    // A force field table may list other wargear beside its fields: a row
+    // whose protection rating is a dash is no field (a rating set as a rule,
+    // "Psy Rating x9", still is one), but armour where it prints armour
+    // points, else a piece of gear.
+    if (type === "forceField" && cells.protection !== undefined && !filled(cells.protection)) {
+        return filled(cells.armourPoints) && parseArmourPoints(cells.armourPoints) !== null
+            ? "armour"
+            : "gear";
+    }
     const profile = PROFILES[type];
     if (profile === undefined) {
         return type;

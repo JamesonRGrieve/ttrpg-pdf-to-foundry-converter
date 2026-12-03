@@ -29,6 +29,14 @@ describe("weapon-table load rows", () => {
         // Armour points past the bound for worn armour are cover or a hull's: no armour item.
         expect(rowType("armour", { name: "Lantern Glass", armourPoints: "8" })).toBe("armour");
         expect(rowType("armour", { name: "Lighthouse Wall", armourPoints: "32" })).toBeNull();
+        // A force field table's row with no protection rating is other wargear.
+        expect(rowType("forceField", { name: "Glow Ward", protection: "40" })).toBe("forceField");
+        expect(rowType("forceField", { name: "Wick Satchel", protection: "—" })).toBe("gear");
+        expect(rowType("forceField", { name: "Glow Ward" })).toBe("forceField");
+        expect(rowType("forceField", { name: "Wick Veil", protection: "Wick Rating x9" })).toBe("forceField");
+        expect(rowType("forceField", { name: "Wick Plate", armourPoints: "6", protection: "—" })).toBe(
+            "armour",
+        );
     });
 
     it("keeps wielded weapons and self-contained charges as weapons", () => {
