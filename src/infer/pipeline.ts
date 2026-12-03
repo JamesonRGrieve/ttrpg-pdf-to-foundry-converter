@@ -1979,8 +1979,13 @@ function extractEntries(
         // So does its category: a suit's sub-systems, or its customisations.
         const category =
             type === "armourModification" ? armourModificationCategory(entry.sections) : undefined;
-        if (category !== undefined && item.system["category"] === undefined) {
-            item.system["category"] = category;
+        // A category is rules content held per line, as the schema's variant fields are.
+        if (
+            category !== undefined &&
+            item.system["category"] === undefined &&
+            item.variantized["category"] === undefined
+        ) {
+            item.variantized["category"] = category;
         }
         out.add(
             "Item",
