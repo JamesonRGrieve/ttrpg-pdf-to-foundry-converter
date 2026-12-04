@@ -11,6 +11,7 @@ import {
     runModule,
     targetFor,
 } from "../src/index.ts";
+import { clearOcrPages, enforceLimit, OpfsIrCache, OpfsOcrPageStore, opfsAvailable } from "./opfs-cache.ts";
 import { createBrowserPpOcrPool, PPOCR_VENDOR_PATH } from "./ppocr-browser.ts";
 import type { PackSummary, RunRequest, WorkerMessage } from "./protocol.ts";
 import { BrowserTesseractEngine } from "./tesseract-browser.ts";
@@ -58,16 +59,33 @@ async function run(request: RunRequest): Promise<void> {
     const ocr = await BrowserTesseractEngine.create(ocrWorkers, RENDER_DPI, vendorBase);
     const ppocr = createBrowserPpOcrPool(ocrWorkers, new URL(PPOCR_VENDOR_PATH, request.siteBase).href);
     log.info(`OCR on ${ocrWorkers} worker${ocrWorkers === 1 ? "" : "s"}, ${maxInFlight} pages in flight`);
+    // The browser's own file storage keeps each PDF's read document and OCR
+    // pages under a hash of its bytes, so converting it again skips the read.
+    const cached = await opfsAvailable();
+    log.info(cached ? "caching read documents in browser storage" : "no browser storage: nothing is cached");
     try {
         const result = await runModule(documents, {
             ocr,
             scanReader: ppocr,
-            ocrStore: new MemoryOcrPageStore(),
+            ocrStore: cached ? new OpfsOcrPageStore() : new MemoryOcrPageStore(),
+            ...(cached ? { irCache: new OpfsIrCache() } : {}),
             maxInFlight,
             log,
             releaseInputs: true,
             onProgress: (progress) => post({ type: "progress", ...progress }),
         });
+        if (cached) {
+            // The books are cached whole now; their OCR pages were only kept to resume a stopped run.
+            await clearOcrPages();
+            if (request.cacheLimitMb !== undefined) {
+                const evicted = await enforceLimit(request.cacheLimitMb * 1024 * 1024);
+                if (evicted > 0) {
+                    log.info(
+                        `cache limit: removed the ${evicted} least recently used cached book${evicted === 1 ? "" : "s"}`,
+                    );
+                }
+            }
+        }
         if (result.module === null) {
             post({ type: "refused", refused: result.refused });
             return;

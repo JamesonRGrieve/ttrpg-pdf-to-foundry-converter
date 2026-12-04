@@ -27,6 +27,8 @@ export interface RunRequest {
     debug: boolean;
     /** How the module comes back: zipped (the upload page), or as its files (the Foundry package). */
     output?: "zip" | "files";
+    /** Most space cached books may take in browser storage, in MB (least recently used go first); absent for no limit. */
+    cacheLimitMb?: number;
 }
 
 /** One file of the converted module, relative to the modules directory (`<id>/…`). */

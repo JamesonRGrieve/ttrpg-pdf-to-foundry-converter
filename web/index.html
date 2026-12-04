@@ -70,6 +70,24 @@
                         changes.
                     </p>
                 </fieldset>
+                <fieldset class="resources">
+                    <legend>Cached books</legend>
+                    <p class="hint">
+                        Each converted PDF is kept in this browser's own storage, under a fingerprint of the
+                        file, so converting it again skips reading it. Nothing leaves your computer.
+                    </p>
+                    <p id="cache-summary" aria-live="polite">Checking the cache…</p>
+                    <label for="cache-limit">Keep up to</label>
+                    <select id="cache-limit">
+                        <option value="1024">1 GB</option>
+                        <option value="2048" selected>2 GB</option>
+                        <option value="5120">5 GB</option>
+                        <option value="10240">10 GB</option>
+                        <option value="">No limit</option>
+                    </select>
+                    <p class="hint">Past the limit, the books converted longest ago are removed first.</p>
+                    <button id="clear-cache" type="button">Clear cached books</button>
+                </fieldset>
                 <button id="convert" type="button" disabled>Convert</button>
             </section>
 

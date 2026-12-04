@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { DEFAULT_TARGET, OFFERED_TARGET_IDS, targetFor, targetId } from "../src/infer/targets.ts";
+import { cacheSummary, clearCache, enforceLimit } from "./opfs-cache.ts";
 import type { RunRequest, WorkerMessage } from "./protocol.ts";
 import { automaticBudgetMb, estimateMemoryMb, looksOutOfMemory, planResources } from "./resources.ts";
 
@@ -30,6 +31,64 @@ const download = element("download", HTMLAnchorElement);
 const cores = element("cores", HTMLSelectElement);
 const memory = element("memory", HTMLSelectElement);
 const debug = element("debug", HTMLInputElement);
+const cacheSummaryText = element("cache-summary", HTMLParagraphElement);
+const cacheLimit = element("cache-limit", HTMLSelectElement);
+const clearCacheButton = element("clear-cache", HTMLButtonElement);
+
+/** The cache limit chosen is remembered in this browser (a convenience; the default stands without it). */
+const CACHE_LIMIT_KEY = "pdf-converter-cache-limit-mb";
+try {
+    const saved = localStorage.getItem(CACHE_LIMIT_KEY);
+    if (saved !== null && [...cacheLimit.options].some((o) => o.value === saved)) {
+        cacheLimit.value = saved;
+    }
+} catch {
+    // No storage: the default limit stands.
+}
+
+/** The cache limit chosen, in MB, or undefined for none. */
+const cacheLimitMb = (): number | undefined =>
+    cacheLimit.value === "" ? undefined : Number(cacheLimit.value);
+
+/** The run request's cache limit field, absent for no limit. */
+const cacheLimitField = (): { cacheLimitMb?: number } => {
+    const limit = cacheLimitMb();
+    return limit === undefined ? {} : { cacheLimitMb: limit };
+};
+
+const formatSize = (bytes: number): string =>
+    bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+
+/** Show how many books are cached and the space they take. */
+async function showCache(): Promise<void> {
+    try {
+        const { books, bytes } = await cacheSummary();
+        cacheSummaryText.textContent =
+            books === 0
+                ? "No books cached yet."
+                : `${books} book${books === 1 ? "" : "s"} cached, ${formatSize(bytes)}.`;
+        clearCacheButton.disabled = books === 0;
+    } catch {
+        cacheSummaryText.textContent =
+            "This browser offers no storage for a cache; each PDF is read every time.";
+        clearCacheButton.disabled = true;
+    }
+}
+void showCache();
+
+cacheLimit.addEventListener("change", () => {
+    try {
+        localStorage.setItem(CACHE_LIMIT_KEY, cacheLimit.value);
+    } catch {
+        // Not remembered; the choice still applies now.
+    }
+    const limit = cacheLimitMb();
+    void (limit === undefined ? Promise.resolve(0) : enforceLimit(limit * 1024 * 1024)).then(showCache);
+});
+clearCacheButton.addEventListener("click", () => {
+    clearCacheButton.disabled = true;
+    void clearCache().then(showCache);
+});
 
 /** Logical cores the browser reports (1 where it reports none). */
 const availableCores = Math.max(1, navigator.hardwareConcurrency || 1);
@@ -262,6 +321,7 @@ async function start(): Promise<void> {
                     ocrWorkers: plan.ocrWorkers,
                     maxInFlight: plan.maxInFlight,
                     debug: debug.checked,
+                    ...cacheLimitField(),
                 };
                 const transfer = documents.map((d) => d.pdf);
                 engine.postMessage(request, transfer);
@@ -280,6 +340,7 @@ async function start(): Promise<void> {
             case "result":
                 showResult(message, files);
                 finish();
+                void showCache();
                 break;
             case "refused":
                 status.textContent = `Refused: every PDF is encrypted (${refusedNames(files, message.refused)}). Supply decrypted files.`;

@@ -115,6 +115,22 @@ test("converts a PDF in-browser into a module identical to the CLI golden", asyn
     await convertsLikeCli(page, baseURL, ["fixtures/rendered/field-manual.pdf"], "field-manual");
 });
 
+test("caches a converted PDF in browser storage and converts it again identically from the cache", async ({
+    page,
+    baseURL,
+}) => {
+    // One browser context: its private file system persists between the runs.
+    await convertsLikeCli(page, baseURL, ["fixtures/rendered/field-manual.pdf"], "field-manual");
+    await expect(page.locator("#log")).toContainText("caching read documents in browser storage");
+    await expect(page.locator("#log")).not.toContainText("using cached IR");
+    await convertsLikeCli(page, baseURL, ["fixtures/rendered/field-manual.pdf"], "field-manual");
+    await expect(page.locator("#log")).toContainText("using cached IR");
+    // The cache panel counts the book once, and clearing empties it.
+    await expect(page.locator("#cache-summary")).toContainText("1 book cached");
+    await page.getByRole("button", { name: "Clear cached books" }).click();
+    await expect(page.locator("#cache-summary")).toHaveText("No books cached yet.");
+});
+
 test("reads an image-only PDF from OCR alone, identically to the CLI", async ({ page, baseURL }) => {
     await convertsLikeCli(page, baseURL, ["fixtures/rendered/scanned.pdf"], "scanned");
 });
