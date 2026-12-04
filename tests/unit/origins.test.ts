@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Entry } from "../../src/infer/detect-entries.ts";
 import type { OriginPathReading } from "../../src/infer/origin-paths.ts";
 import {
+    asOrigins,
     characteristicChanges,
     characteristicModifiers,
     citedOriginPages,
@@ -1863,5 +1864,42 @@ describe("origins sharing rules printed once before them", () => {
             { name: "Hardy", specialization: "" },
             { name: "Ember Sight", specialization: "" },
         ]);
+    });
+});
+
+describe("asOrigins", () => {
+    const step = TARGETS.dh1.originSteps.find((s) => s.key === "career") ?? TARGETS.dh1.originSteps[0];
+    if (step === undefined) {
+        throw new Error("the line has no career step");
+    }
+    const reading = (name: string): OriginPathReading => ({
+        name,
+        step,
+        pageIndex: 0,
+        description: "",
+        grants: {},
+        modifiers: {},
+    });
+
+    it("drops a heading that only lays out or illustrates entries", () => {
+        expect(asOrigins(["Example", "EXAMPLES", "Name", "Description"].map(reading))).toEqual([]);
+    });
+
+    it("names a heading telling how one becomes an origin for what it becomes", () => {
+        expect(
+            asOrigins([reading("Becoming a Lamp Warden"), reading("Becoming an Oil Seller")]).map(
+                (o) => o.name,
+            ),
+        ).toEqual(["Lamp Warden", "Oil Seller"]);
+    });
+
+    it("keeps an origin's own name, even one opening on an -ing word", () => {
+        expect(
+            asOrigins([
+                reading("Wick Trimmer"),
+                reading("Ring Bearer"),
+                reading("Wandering Lamplighter"),
+            ]).map((o) => o.name),
+        ).toEqual(["Wick Trimmer", "Ring Bearer", "Wandering Lamplighter"]);
     });
 });

@@ -97,6 +97,7 @@ import { applyOrderTests } from "./order-tests.ts";
 import {
     type KeyedTable,
     namesOriginStep,
+    asOrigins,
     type OriginPathReading,
     type OriginRule,
     originStepNamedBy,
@@ -2227,7 +2228,7 @@ function extractOriginPaths(
         (o) => !read.has(o.step.key) && !readInline.has(o.step.key) && !readHeaded.has(o.step.key),
     );
     const cited = withCitedOrigins(
-        [...structured, ...inline, ...effects],
+        asOrigins([...structured, ...inline, ...effects]),
         entries,
         out.target.originSteps,
         (p) => out.page(p),
@@ -2238,7 +2239,7 @@ function extractOriginPaths(
     // A heading every origin repeats over its grants ("Effects") names none of them.
     const labels = repeatedGrantLabels(entries);
     const labelKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-    const origins = [
+    const origins = asOrigins([
         ...cited.filter((o) => !labels.has(labelKey(o.name))),
         ...[
             // A heading naming an origin's open careers ("<Origin> Careers")
@@ -2265,7 +2266,7 @@ function extractOriginPaths(
                 !tabled.has(o.step.key) &&
                 !cited.some((c) => c.step.key === o.step.key && sameOrigin(c.name, o.name)),
         ),
-    ];
+    ]);
     // An origin's own rules are talents of their own, which the origin grants;
     // rules printed apart from it join it when the document reads it.
     const apart = readOriginAbilities(entries, out.target.originSteps);
@@ -2363,6 +2364,37 @@ function wordsWithin(part: string, whole: string): boolean {
     const outer = words(whole).join(" ");
     const inner = words(part).join(" ");
     return inner.length > 0 && ` ${outer} `.includes(` ${inner} `);
+}
+
+/**
+ * Careers that continue a former one move to the target's step for them: a
+ * career (no alternative) whose rank tables all start past the first rank is
+ * numbered on from the ranks of the career it builds on.
+ */
+export function moveContinuingCareers(entities: readonly Entity[], target: TargetSchema): void {
+    const to = target.continuingCareer;
+    if (to === undefined) {
+        return;
+    }
+    for (const e of entities) {
+        const system = e.fields["system"];
+        const advancement = isJsonObject(system) ? system["careerAdvancement"] : undefined;
+        if (
+            !isJsonObject(system) ||
+            system["step"] !== target.careerStep ||
+            !isJsonObject(advancement) ||
+            isJsonObject(advancement["alternativeTo"])
+        ) {
+            continue;
+        }
+        const ranks = Array.isArray(advancement["ranks"])
+            ? advancement["ranks"].map((r) => (isJsonObject(r) ? r["rank"] : undefined))
+            : [];
+        if (ranks.length > 0 && ranks.every((r) => typeof r === "number" && r > 1)) {
+            system["step"] = to.step;
+            system["stepIndex"] = to.index;
+        }
+    }
 }
 
 /** Careers their rank tables name, for a target whose careers carry rank tables. */
@@ -3968,6 +4000,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
             );
         }),
     );
+    moveContinuingCareers(out.entities, target);
     const entities = consolidate(
         out.entities,
         descriptions,

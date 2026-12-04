@@ -104,6 +104,9 @@ const TITLE_COPY_REACH = 3;
 /** Prose closing on the opening line of a "Becoming a <Name>" heading the page read as text. */
 const BECOMING_CLOSE = /(?:^|[.!?\n]\s*)becoming\s+(?:an?\s+|the\s+)?(?<head>[^.!?\n]{1,60})$/iu;
 
+/** The schema's first rank: ranks are numbered from it. */
+const FIRST_RANK = 1;
+
 /** A label naming a rank ("Alternate Rank", "Rank"). */
 const RANK_LABEL = /\brank\b/iu;
 
@@ -352,7 +355,9 @@ export function readAlternativeCareers(
         ].filter((r, i, all) => all.findIndex((o) => o.rank === r.rank) === i);
         // The rank it opens at: printed, else the first of its titled ranks.
         const printedRank = RANK_LABEL.test(rank[0]) ? /\d+/u.exec(rank[1])?.[0] : undefined;
-        const fromRank = Number(printedRank ?? printedRanks[0]?.rank ?? 1);
+        // A rank printed below the first ("Rank 0 or higher": from the start of
+        // the advance scheme) is the schema's first rank, its numbering's floor.
+        const fromRank = Math.max(FIRST_RANK, Number(printedRank ?? printedRanks[0]?.rank ?? FIRST_RANK));
         const advances = own
             .filter((t) => t.kind === "advances")
             .flatMap((t) => rankAdvances(t.headers, t.rows, kindOf));
@@ -372,7 +377,11 @@ export function readAlternativeCareers(
         ) as JsonObject;
         const ranks = (
             printedRanks.length > 0 ? printedRanks : [{ rank: fromRank, title: "", minXp: null }]
-        ).map((r, i) => ({ ...r, advances: (i === 0 ? advances : []) as JsonValue[] }));
+        ).map((r, i) => ({
+            ...r,
+            rank: Math.max(FIRST_RANK, r.rank),
+            advances: (i === 0 ? advances : []) as JsonValue[],
+        }));
         const hostText = host[1].trim();
         const any = ANY.exec(hostText);
         const except = any?.groups?.["forRest"] ?? any?.groups?.["rest"];

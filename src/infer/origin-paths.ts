@@ -1593,6 +1593,31 @@ export function withoutLabelReadings(origins: OriginPathReading[]): OriginPathRe
     return kept;
 }
 
+/**
+ * A heading that is only a word laying out how entries are printed or
+ * illustrated ("Example", "Name", "Description"): no origin's name.
+ */
+const LAYOUT_HEADING = /^\s*(?:examples?|names?|descriptions?)\s*$/iu;
+
+/**
+ * A heading telling how one comes to be an origin ("Becoming a <Name>"):
+ * an -ing word and an article before the origin's name.
+ */
+const PROCESS_HEADING = /^\s*\p{L}{3,}ing\s+(?:an?|the)\s+(?=\S)/iu;
+
+/**
+ * Origin readings as origins: none named by a layout word, and one headed by
+ * how it is taken ("Becoming a <Name>") named for what it becomes, so it
+ * joins that origin's other readings.
+ */
+export function asOrigins<T extends OriginPathReading>(readings: readonly T[]): T[] {
+    return readings
+        .filter((o) => !LAYOUT_HEADING.test(o.name))
+        .map((o) =>
+            PROCESS_HEADING.test(o.name) ? { ...o, name: o.name.replace(PROCESS_HEADING, "").trim() } : o,
+        );
+}
+
 /** A field label only an item's profile prints. */
 const ITEM_PROFILE_LABEL = /\bavailability\b/iu;
 

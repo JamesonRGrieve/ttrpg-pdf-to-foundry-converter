@@ -164,15 +164,20 @@ export function headingAbove(ir: IR, runs: readonly IRTextRun[]): string {
     const top = Math.max(...runs.map((r) => r.y));
     const size = Math.max(...runs.map((r) => r.size));
     const columns = new Set(runs.map((r) => r.column));
-    const above = ir.runs.filter(
+    const left = Math.min(...runs.map((r) => r.x));
+    const right = Math.max(...runs.map((r) => r.x));
+    const near = ir.runs.filter(
         (r) =>
             r.pageIndex === page &&
             !own.has(r) &&
-            columns.has(r.column) &&
             r.y > top + size / 4 &&
             r.y < top + HEADING_REACH * size &&
             /\p{L}/u.test(r.text),
     );
+    const inColumn = near.filter((r) => columns.has(r.column));
+    // A table set across a band of its own, below text set in columns, has
+    // its heading in whichever column stands over it: a line within its width.
+    const above = inColumn.length > 0 ? inColumn : near.filter((r) => r.x >= left - size && r.x <= right);
     const lines = groupByBaseline(
         [...above].sort((a, b) => a.y - b.y),
         size / 2,

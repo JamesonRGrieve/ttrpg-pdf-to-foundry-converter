@@ -43,6 +43,13 @@ export interface TargetSchema {
      * advances) in the schema's `careerAdvancement`.
      */
     careerStep?: string;
+    /**
+     * The step a career goes to when it continues a former one: its rank
+     * tables start past the first rank, numbered on from the ranks of the
+     * career it builds on (the system's DH1 `careerPath`, after the rest of
+     * creation). Absent where the line has no such step.
+     */
+    continuingCareer?: { step: string; index: number };
 }
 
 /** The dnd5e system's rulesets (its `system.source.rules` values). */
@@ -117,6 +124,7 @@ export const TARGETS: Readonly<Record<Line, TargetSchema>> = {
             step("divination", 5, ["divination"], "origins-divinations"),
         ],
         careerStep: "career",
+        continuingCareer: { step: "careerPath", index: 9 },
     },
     rt: {
         system: "wh40k-rpg",

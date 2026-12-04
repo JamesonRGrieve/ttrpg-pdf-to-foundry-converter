@@ -84,6 +84,22 @@ describe("a career's advancement tables", () => {
         expect(rankOf("The Tank 4 Lampwright")).toBeNull();
     });
 
+    it("reads the heading over a table set in a band of its own, from the text column above it", () => {
+        // Text in two columns (0, 1) above; the table spans the page in a band (2) below them.
+        const table = [
+            run("Advance", 20, 500, 10, 2),
+            run("Cost", 200, 500, 10, 2),
+            run("Wick Lore", 20, 488, 10, 2),
+        ];
+        const ir = irOf([
+            run("RANK 9 LAMPWRIGHT ADVANCES", 18, 516, 12, 0),
+            // Beside the table's width, the other column's text is not its heading.
+            run("Text to the right of the table.", 420, 512, 10, 1),
+            ...table,
+        ]);
+        expect(headingAbove(ir, table)).toBe("RANK 9 LAMPWRIGHT ADVANCES");
+    });
+
     it("reads each characteristic's cost at each tier", () => {
         expect(
             isCharacteristicCostTable(["Characteristic", "Simple", "Intermediate", "Trained Expert"]),

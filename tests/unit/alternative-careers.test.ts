@@ -35,6 +35,26 @@ const advances = (pageIndex: number, top: number, names: string[]): AdvancementT
 });
 
 describe("alternative careers", () => {
+    it("reads a rank printed before the first (from the advance scheme's start) as the first rank", () => {
+        const entries = [
+            entry("OIL SELLER", 10, 700, 18, [], "Sellers carry the oil."),
+            entry("Becoming an Oil seller", 10, 500, 12, [
+                ["Required Career", "Lamplighter."],
+                ["Alternate Rank", "Rank 0 or higher (0 xp)."],
+            ]),
+        ];
+        const [seller] = readAlternativeCareers(
+            entries,
+            [advances(11, 600, ["Oil Lore"])],
+            career,
+            () => "skill",
+        );
+        const alt = (seller?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect(alt["fromRank"]).toBe(1);
+        const ranks = seller?.careerAdvancement["ranks"] as { rank: number }[];
+        expect(ranks.map((r) => r.rank)).toEqual([1]);
+    });
+
     it("reads each path from its section: hosts, opening rank, requirements, ranks and advances", () => {
         const entries = [
             entry("LAMP WARDEN", 10, 700, 18, [], "Wardens keep the lamps."),
