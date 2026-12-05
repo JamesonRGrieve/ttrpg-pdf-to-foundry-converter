@@ -782,6 +782,8 @@ export function detectTitledTables(ir: IR): TitledTable[] {
 const HEADER_REACH_FACTOR = 2;
 /** Type sizes of gap within which a run carries on the text before it on its line. */
 const CARRY_ON_FACTOR = 1.5;
+/** Longest scrap, in characters, left of a table's header that is read as margin noise. */
+const MAX_MARGIN_SCRAP = 3;
 
 /**
  * A table spans no further across the page than its header: every cell sits
@@ -814,8 +816,14 @@ function withinHeaderSpan(header: RawRow, band: readonly IRTextRun[]): (r: IRTex
         .filter((r) => r.y > top + LINE_Y_TOL && r.x > right && gapBefore(r) > CARRY_ON_FACTOR * r.size)
         .map((r) => r.x);
     const beside = Math.min(...besideStarts, Number.POSITIVE_INFINITY) - COLUMN_EDGE_TOLERANCE;
+    // A scrap of a few characters ending well left of the header's first
+    // label is no cell: OCR noise from art in the margin beside the table.
+    const left = Math.min(...labels.map((r) => r.x));
     return (r) => {
         if (r.x > right && r.x >= beside) {
+            return false;
+        }
+        if (r.x + r.width < left - size && r.text.trim().length <= MAX_MARGIN_SCRAP) {
             return false;
         }
         if (r.x <= right + HEADER_REACH_FACTOR * size) {

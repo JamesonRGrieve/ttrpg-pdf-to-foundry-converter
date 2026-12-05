@@ -687,8 +687,9 @@ export function withoutFigures(lines: readonly TextLine[]): TextLine[] {
             }
             run = [];
         };
+        const fields = fieldBlocks(column);
         for (const l of column) {
-            if (offEdge(l)) {
+            if (offEdge(l) && !fields.has(l)) {
                 run.push(l);
             } else {
                 flush();
@@ -697,6 +698,97 @@ export function withoutFigures(lines: readonly TextLine[]): TextLine[] {
         flush();
     }
     return lines.filter((l) => !dropped.has(l));
+}
+
+/** A band set across the columns runs at least this share of the page's text measure. */
+const SPAN_SHARE = 0.7;
+/** A text column runs between these shares of the page's text measure. */
+const COLUMN_SHARES: readonly [number, number] = [0.3, 0.55];
+/** Fewest lines a column holds to count as a band or a text column. */
+const MIN_SPAN_LINES = 3;
+/** Fewest text columns a page sets beside a band for the band to be set across them. */
+const MIN_SPANNED_COLUMNS = 2;
+
+const columnKey = (l: { pageIndex: number; column: number }): string => `${l.pageIndex}:${l.column}`;
+
+/**
+ * Bands set across a page's text columns (a box spanning both) and the text
+ * columns beside them, by their lines' median width against the page's
+ * text measure: a band runs nearly the measure, a text column half of it.
+ */
+export function spanningColumns(lines: readonly TextLine[]): { bands: Set<string>; columns: Set<string> } {
+    const widths = new Map<string, number[]>();
+    const extent = new Map<number, [number, number]>();
+    for (const l of lines) {
+        const start = visibleRuns(l)[0]?.x;
+        if (start === undefined) {
+            continue;
+        }
+        widths.set(columnKey(l), [...(widths.get(columnKey(l)) ?? []), l.right - start]);
+        const [lo, hi] = extent.get(l.pageIndex) ?? [start, l.right];
+        extent.set(l.pageIndex, [Math.min(lo, start), Math.max(hi, l.right)]);
+    }
+    const median = (ws: readonly number[]): number => [...ws].sort(numAsc)[Math.floor(ws.length / 2)] ?? 0;
+    const bands = new Set<string>();
+    const columns = new Set<string>();
+    const byPage = new Map<number, { key: string; share: number }[]>();
+    for (const [key, ws] of widths) {
+        const page = Number(key.split(":")[0]);
+        const [lo, hi] = extent.get(page) ?? [0, 0];
+        if (ws.length >= MIN_SPAN_LINES && hi > lo) {
+            byPage.set(page, [...(byPage.get(page) ?? []), { key, share: median(ws) / (hi - lo) }]);
+        }
+    }
+    for (const cols of byPage.values()) {
+        const narrow = cols.filter((c) => c.share >= COLUMN_SHARES[0] && c.share <= COLUMN_SHARES[1]);
+        if (narrow.length < MIN_SPANNED_COLUMNS) {
+            continue;
+        }
+        for (const c of cols.filter((c) => c.share >= SPAN_SHARE)) {
+            bands.add(c.key);
+            for (const n of narrow) {
+                columns.add(n.key);
+            }
+        }
+    }
+    return { bands, columns };
+}
+
+/** A line opening on a bold label closed by a colon: "Label: value". */
+const opensOnLabel = (l: TextLine): boolean => {
+    const [lead] = visibleRuns(l);
+    return lead !== undefined && lead.weight === "bold" && /\p{L}.*:\s*$/u.test(lead.text);
+};
+
+/**
+ * Lines of a block of fields: consecutive lines sharing a left edge, each
+ * opening on a bold label. A figure's labels are placed freely; a block of
+ * `Label: value` lines set in from the column's edge is text, not a figure.
+ */
+function fieldBlocks(column: readonly TextLine[]): Set<TextLine> {
+    const out = new Set<TextLine>();
+    let block: TextLine[] = [];
+    const close = (): void => {
+        if (block.length >= MIN_SET_APART_FIELDS) {
+            for (const l of block) {
+                out.add(l);
+            }
+        }
+        block = [];
+    };
+    for (const l of column) {
+        const first = block[0];
+        if (!opensOnLabel(l)) {
+            close();
+            continue;
+        }
+        if (first !== undefined && Math.abs(lineStart(l) - lineStart(first)) > EDGE_TOLERANCE) {
+            close();
+        }
+        block.push(l);
+    }
+    close();
+    return out;
 }
 
 /**
@@ -1193,6 +1285,9 @@ export function detectEntries(
         (wrapped(l) && !endsSentence(value)) || valueUnfinished(value);
 
     const entries: Entry[] = [];
+    const spanning = spanningColumns(lines);
+    /** The entry open before a box's heading: it resumes in the columns after the box. */
+    let resume: { entry: Entry; line: TextLine | null } | null = null;
     const stack: Heading[] = [];
     /**
      * The closing heading of a contents list (a run of headings at one size
@@ -1416,8 +1511,58 @@ export function detectEntries(
                 continue;
             }
         }
+        // A box set across the page's columns interrupts the entry open
+        // before it: its heading heads the box alone, and the columns after
+        // it carry on the entry it interrupted.
+        if (
+            heading === null &&
+            resume !== null &&
+            headingLine !== null &&
+            spanning.bands.has(columnKey(headingLine)) &&
+            line.pageIndex === headingLine.pageIndex &&
+            spanning.columns.has(columnKey(line))
+        ) {
+            const back: Entry = resume.entry;
+            const backLine: TextLine | null = resume.line;
+            resume = null;
+            close();
+            // It reads on after the box: what follows it is its own.
+            const at = entries.indexOf(back);
+            if (at >= 0) {
+                entries.splice(at, 1);
+            }
+            current = back;
+            bodyLines = back.body.length > 0 ? [back.body] : [];
+            headingLine = backLine;
+            onlyAsides = false;
+            while (stack.length > 0 && stack.at(-1) !== back.heading) {
+                stack.pop();
+            }
+            lastFieldWrapped = false;
+            lastFieldLine = null;
+            lastValueX = null;
+        }
         if (heading !== null) {
             const before: Entry | null = current;
+            const beforeLine: TextLine | null = headingLine;
+            if (spanning.bands.has(columnKey(line))) {
+                // A heading smaller than the open entry's, in a band across the
+                // columns, opens a box within it; further headings in the box keep it.
+                const inBox =
+                    beforeLine !== null &&
+                    spanning.bands.has(columnKey(beforeLine)) &&
+                    beforeLine.pageIndex === line.pageIndex;
+                if (!inBox) {
+                    resume =
+                        before !== null &&
+                        heading.size < before.heading.size - LEVEL_STEP &&
+                        line.pageIndex - before.heading.pageIndex <= 1
+                            ? { entry: before, line: beforeLine }
+                            : null;
+                }
+            } else {
+                resume = null;
+            }
             close();
             const sibling = before !== null && Math.abs(before.heading.size - heading.size) < LEVEL_STEP;
             const empty =

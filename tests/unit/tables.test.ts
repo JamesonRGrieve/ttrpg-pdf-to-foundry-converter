@@ -302,4 +302,25 @@ describe("detectTables", () => {
             ["Lamp Lore (Reeds) +20", "400", "Skill", "Lamp Lore (Reeds) +10"],
         ]);
     });
+
+    it("keeps a scrap of margin noise left of the table out of its first column", () => {
+        const bold = { weight: "bold" as const };
+        const rows = [
+            [
+                run("Name", 100, 700, 24, bold),
+                run("Cost", 200, 700, 20, bold),
+                run("Type", 300, 700, 20, bold),
+            ],
+            [
+                run("I", 60, 688, 3),
+                run("Glow", 100, 688, 20),
+                run("100", 200, 688, 14),
+                run("S", 300, 688, 6),
+            ],
+            [run("Wick", 100, 676, 20), run("200", 200, 676, 14), run("S", 300, 676, 6)],
+            [run("Ember", 100, 664, 26), run("300", 200, 664, 14), run("T", 300, 664, 6)],
+        ].flat();
+        const [table] = detectTables(irOf(rows));
+        expect(table?.rows.map((r) => r.cells[0]?.text)).toEqual(["Glow", "Wick", "Ember"]);
+    });
 });

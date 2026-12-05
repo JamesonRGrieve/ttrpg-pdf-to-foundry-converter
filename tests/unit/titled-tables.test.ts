@@ -116,6 +116,28 @@ describe("titled tables", () => {
         expect(detectTitledTables(other).map((t) => t.tableTitle)).toEqual([""]);
     });
 
+    it("keeps a scrap of margin noise left of the header out of the table's first column", () => {
+        const row = (y: number, name: string): IRTextRun[] => [run(name, 101, y), run("100", 250, y)];
+        const ir = irOf([
+            run("Table 2-2: Wicks", 100, 416, bold),
+            run("Advance", 101, 389, bold),
+            run("Cost", 250, 389, bold),
+            ...row(372, "Trim"),
+            run("I", 40, 343),
+            ...row(343, "Snuff"),
+            run("pe,", 30, 309),
+            ...row(309, "Light Lamp"),
+            ...row(280, "Wick Lore"),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 0)?.text)).toEqual([
+            "Trim",
+            "Snuff",
+            "Light Lamp",
+            "Wick Lore",
+        ]);
+    });
+
     it("reads rows set across the page under a header set in one text column", () => {
         const across = { column: 2 };
         const row = (y: number, key: string, name: string, text: string): IRTextRun[] => [

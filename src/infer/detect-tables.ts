@@ -17,6 +17,8 @@ const Y_TOLERANCE = 4;
 const X_TOLERANCE = 8;
 const MIN_COLUMNS = 3;
 const MIN_ROWS = 3;
+/** Longest scrap, in characters, left of a table's first column that is read as margin noise. */
+const MAX_MARGIN_SCRAP = 3;
 /** Share of a page's lines of several cells a column's left edge must start. */
 const EDGE_SHARE = 0.3;
 /** Fewest wide lines (several cells each) set one under another that make a table's body. */
@@ -162,7 +164,13 @@ function assignRunsToColumns(runs: IRTextRun[], columns: ColumnEdge[]): TableCel
     const reaches = (run: IRTextRun, column: ColumnEdge | undefined): boolean =>
         column !== undefined && column.x <= run.x + run.width + X_TOLERANCE;
     const chosen = runs.map((run) => nearest(run, () => true));
+    const leftEdge = columns[0]?.x ?? Number.NEGATIVE_INFINITY;
     for (const run of runs) {
+        // A scrap of a few characters ending left of the table's first column
+        // is no cell: OCR noise from art in the margin beside the table.
+        if (run.x + run.width < leftEdge - X_TOLERANCE && run.text.trim().length <= MAX_MARGIN_SCRAP) {
+            continue;
+        }
         let bestCol = nearest(run, () => true);
         // A word ending before its column's edge, set at another size than the
         // cell text that reaches that column in the row, is a word of the text

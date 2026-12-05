@@ -5,7 +5,7 @@ import type { IR, IRTextRun } from "../types/ir.ts";
 import { id16 } from "../util/hash.ts";
 import { byteCompare } from "../util/ordered.ts";
 import { escapeHtml, NOTE_MARKERS } from "../util/text.ts";
-import { readAlternativeCareers } from "./alternative-careers.ts";
+import { readAlternativeCareers, withoutBecoming } from "./alternative-careers.ts";
 import { applyAmmunitionEffects, applyAmmunitionWeaponTypes, usedWithArmourTypes } from "./ammunition.ts";
 import { inferBookSlug, inferBookTitle } from "./book.ts";
 import {
@@ -2197,12 +2197,16 @@ function choiceGroupsOf(
     return out;
 }
 
+/** Pages from an alternative career a career read from its own heading may stand. */
+const ALTERNATIVE_PAGE_REACH = 2;
+
 function addOrigin(out: EntityCollector, origin: OriginPathReading): void {
     out.add(
         "Item",
         origin.step.segment,
         buildOriginPath({
-            name: cleanName(origin.name),
+            // A heading saying how to take a path ("Becoming a <Name>") names the path.
+            name: cleanName(withoutBecoming(origin.name)),
             step: origin.step,
             line: out.line,
             book: out.sourceBook,
@@ -4276,6 +4280,21 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     for (const alt of alternatives) {
         if (careerStepDef === undefined) {
             continue;
+        }
+        // A career read from the path's own heading is the path itself.
+        const same = out.entities.findIndex((e) => {
+            const system = e.fields["system"];
+            return (
+                e.fields["type"] === "originPath" &&
+                isJsonObject(system) &&
+                system["step"] === target.careerStep &&
+                Math.abs(e.provenance.pageIndex - alt.pageIndex) <= ALTERNATIVE_PAGE_REACH &&
+                typeof e.fields["name"] === "string" &&
+                e.fields["name"].toLowerCase() === cleanName(alt.name).toLowerCase()
+            );
+        });
+        if (same >= 0) {
+            out.entities.splice(same, 1);
         }
         addOrigin(out, {
             name: alt.name,

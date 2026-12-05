@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { readAlternativeCareers, splitByCareer } from "../../src/infer/alternative-careers.ts";
+import {
+    continuesTitle,
+    readAlternativeCareers,
+    splitByCareer,
+    withoutBecoming,
+} from "../../src/infer/alternative-careers.ts";
 import type { AdvancementTable } from "../../src/infer/career-advancement.ts";
 import type { Entry } from "../../src/infer/detect-entries.ts";
 import { TARGETS } from "../../src/infer/targets.ts";
@@ -230,5 +235,23 @@ describe("alternative careers", () => {
             splitByCareer(record, "Lamplighter-Rank 2 or higher(500 xp): All others-Rank 4 or higher"),
         ).toHaveLength(2);
         expect(splitByCareer(record, "Rank 3 or higher")).toEqual([record]);
+    });
+
+    it("names a path from a heading whose article ran on into its name", () => {
+        expect(withoutBecoming("BECOMINGANEMBER WARDEN")).toBe("EMBER WARDEN");
+        expect(withoutBecoming("BECOMINGA LAMPWRIGHT")).toBe("LAMPWRIGHT");
+        expect(withoutBecoming("Becoming the Wick")).toBe("Wick");
+        expect(withoutBecoming("Becoming an oil seller")).toBe("Oil seller");
+        expect(withoutBecoming("Lamp Warden")).toBe("Lamp Warden");
+        expect(withoutBecoming("Becoming")).toBe("Becoming");
+    });
+
+    it("reads a title on into a line of its face that opens on a function word", () => {
+        const title = entry("BECOMING A LAMPWRIGHT", 3, 400, 12);
+        expect(continuesTitle(title, entry("OF THE WICK", 3, 386, 12))).toBe(true);
+        expect(continuesTitle(title, entry("THE WICK", 3, 386, 12))).toBe(false);
+        expect(continuesTitle(title, entry("WICK RITES", 3, 386, 12))).toBe(false);
+        expect(continuesTitle(title, entry("OF THE WICK", 3, 386, 10))).toBe(false);
+        expect(continuesTitle(title, entry("OF THE WICK", 4, 700, 12))).toBe(false);
     });
 });

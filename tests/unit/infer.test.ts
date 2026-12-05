@@ -3731,6 +3731,36 @@ describe("figures in the text column", () => {
         const lines = [...body(700, 6), ...centred, ...body(520, 3), ...wrapped, ...body(400, 1), ...inset];
         expect(withoutFigures(lines)).toHaveLength(lines.length);
     });
+
+    it("keeps a block of bold-labelled fields set in from the edge, above a figure's scraps", () => {
+        const field = (label: string, value: string, y: number, size: number): TextLine => ({
+            pageIndex: 0,
+            column: 0,
+            y,
+            runs: [
+                { ...irRun(label, 0, y), x: 63, width: 70, font: "body", size, weight: "bold" },
+                { ...irRun(value, 0, y), x: 140, width: 60, font: "body", size },
+            ],
+            text: `${label} ${value}`,
+            right: 200,
+        });
+        const fields = [
+            field("Required Lamp:", "Wick", 600, 12.25),
+            field("Alternate Rank:", "Rank 2", 586, 11.25),
+            field("Requirements:", "Oil", 575, 11.25),
+            field("Benefits:", "Glow", 560, 12.25),
+        ];
+        const scraps = [
+            line("OF", 300, 548, 12, "a", 11.25),
+            line("aly", 120, 538, 10, "b", 9.75),
+            line("wr a", 210, 519, 14, "c", 3.5),
+            line("ag", 160, 505, 8, "d", 2.5),
+            line("r=", 250, 497, 8, "e", 2.75),
+        ];
+        const lines = [...body(700, 6), ...fields, ...scraps, ...body(480, 4)];
+        const kept = withoutFigures(lines);
+        expect(fields.every((l) => kept.includes(l))).toBe(true);
+    });
 });
 
 describe("entry detection", () => {
@@ -4219,6 +4249,51 @@ describe("entry detection", () => {
             ["Wounds", 0],
             ["Weapons", 1],
         ]);
+    });
+
+    it("carries an entry on past a box set across the columns, its heading heading the box alone", () => {
+        const at = (
+            text: string,
+            pageIndex: number,
+            x: number,
+            y: number,
+            width: number,
+            column: number,
+        ) => ({
+            ...run(text, y, "b", 10),
+            pageIndex,
+            x,
+            width,
+            column,
+        });
+        const ir = irOf(
+            [0, 1],
+            [
+                run("LAMP POD", 720, "h", 16),
+                run(body, 700, "b", 10),
+                { ...run("WICK BOX", 720, "h", 11), pageIndex: 1 },
+                at("Box line one runs the whole width of the page.", 1, 60, 700, 480, 0),
+                at("Box line two runs the whole width of the page.", 1, 60, 688, 480, 0),
+                at("Box line three ends the box.", 1, 60, 676, 480, 0),
+                at("The pod lands hard,", 1, 60, 600, 230, 1),
+                at("and the doors fall", 1, 60, 588, 230, 1),
+                at("open on the field.", 1, 60, 576, 230, 1),
+                { ...at("Type:", 1, 60, 560, 30, 1), weight: "bold" as const },
+                at("Lander", 1, 95, 560, 40, 1),
+                at("Its lamp burns on", 1, 330, 600, 230, 2),
+                at("long after landing", 1, 330, 588, 230, 2),
+                at("in the dark.", 1, 330, 576, 230, 2),
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        const pod = entries.find((e) => e.heading.text === "LAMP POD");
+        const box = entries.find((e) => e.heading.text === "WICK BOX");
+        expect(pod?.fields.map(([label]) => label)).toEqual(["Type"]);
+        expect(pod?.body).toContain("The pod lands hard");
+        expect(pod?.body).toContain("in the dark.");
+        expect(box?.fields).toEqual([]);
+        expect(box?.body).toContain("ends the box.");
+        expect(box?.body).not.toContain("pod lands");
     });
 
     it("joins a section heading wrapped across columns under a table to its second line", () => {

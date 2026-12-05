@@ -74,6 +74,27 @@ const brokenTitle = (text: string): boolean => {
     );
 };
 
+/** Articles: they may open a heading of its own. */
+const ARTICLES: ReadonlySet<string> = new Set(["a", "an", "the"]);
+
+/**
+ * Whether the heading after a title line goes on with it: set in the same
+ * face and size on the same page, and opening on a connecting word
+ * ("Becoming a Lampwright" / "of the Wick"), which no heading of its own
+ * opens on. An article may open one ("The Wick"), so it does not count.
+ */
+export const continuesTitle = (title: Entry, next: Entry | undefined): boolean => {
+    const first = (next?.heading.text.trim().split(/\s+/u)[0] ?? "").toLowerCase();
+    return (
+        next !== undefined &&
+        next.heading.pageIndex === title.heading.pageIndex &&
+        next.heading.size === title.heading.size &&
+        next.heading.style === title.heading.style &&
+        FUNCTION_WORDS.has(first) &&
+        !ARTICLES.has(first)
+    );
+};
+
 /** Entries past its fields the last path's section may run on. */
 const SECTION_REACH = 8;
 
@@ -142,8 +163,20 @@ function proseCosts(text: string): JsonObject {
 /** Pages past its entry an alternative career's tables may run on. */
 const TABLE_PAGE_REACH = 2;
 
-/** A heading that says how to take the path ("Becoming a <Name>"): the name follows it. */
-const BECOMING = /^\s*becoming\s*(?:(?:an?|the)(?:\s+|$))?/iu;
+/**
+ * A heading that says how to take the path ("Becoming a <Name>"): the name
+ * follows it. Its article may run on into the name, the spaces lost
+ * ("BECOMINGANLAMPWRIGHT"): "an" before a vowel, "a" before any other letter.
+ */
+const BECOMING = /^\s*becoming(?:\s+(?:(?:an?|the)(?:\s+|$))?|(?:an(?=[aeiou])|the|a(?![aeiou]))?)/iu;
+
+/** A path's name without the "Becoming a" that opens a heading saying how to take it. */
+export function withoutBecoming(name: string): string {
+    const rest = name.replace(BECOMING, "").trim();
+    return rest.length === 0 || rest === name.trim()
+        ? name
+        : `${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+}
 
 /** Headings past a display title its continuation may stand, past overlaid copies. */
 const TITLE_COPY_REACH = 3;
@@ -396,7 +429,8 @@ export function readAlternativeCareers(
             // Or broken off before its end ("Becoming an Order of" / "the Lamp"): it reads on.
             const after = entries[(index.get(becoming) ?? 0) + 1];
             const rest = becoming.heading.text.replace(BECOMING, "").trim();
-            return (rest.length === 0 || brokenTitle(rest)) && after !== undefined
+            return (rest.length === 0 || brokenTitle(rest) || continuesTitle(becoming, after)) &&
+                after !== undefined
                 ? {
                       ...becoming,
                       heading: { ...becoming.heading, text: `${rest} ${after.heading.text}`.trim() },
