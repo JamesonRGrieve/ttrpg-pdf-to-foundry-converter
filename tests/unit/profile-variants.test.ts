@@ -56,7 +56,7 @@ describe("profile variants", () => {
         expect(read?.grid.values).toEqual([25, 35, 30, 30, 30, 25, 25, 25, 30]);
         const npc = read === null ? null : parseNpc(read.grid);
         expect(npc?.system["wounds"]).toEqual({ max: 12, value: 12, critical: 0 });
-        expect(npc?.system["skills"]).toBe("Awareness (Per)");
+        expect(Object.keys(npc?.system["trainedSkills"] ?? {})).toEqual(["awareness"]);
         // No profile within reach before it: no variant.
         expect(variantGrid(sentry, [profile(0)])).toBeNull();
     });

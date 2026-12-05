@@ -87,6 +87,34 @@ const PRINTED_TYPES: readonly {
     { pattern: /^\s*ground\s+vehicle\b/iu, type: "vehicle", vehicleClass: "ground" },
 ];
 
+/** The schema's type words, to mend a printed one whose letters a typo swapped. */
+const TYPE_WORDS: readonly string[] = ["walker", "skimmer", "flyer", "spacecraft", "tank", "bike"];
+/** Shortest type word a swapped pair of letters is mended in: a short word swapped is another word. */
+const MIN_MENDED_LENGTH = 6;
+
+/**
+ * A printed type whose first word is a type word with two neighbouring
+ * letters swapped ("Sapcecraft"), with that word mended; otherwise as printed.
+ */
+export function untransposed(text: string): string {
+    const word = /^\s*(\p{L}+)/u.exec(text)?.[1];
+    if (word === undefined || word.length < MIN_MENDED_LENGTH) {
+        return text;
+    }
+    const lower = word.toLowerCase();
+    const mended = TYPE_WORDS.find(
+        (t) =>
+            t.length === lower.length &&
+            [...t].some(
+                (_, i) =>
+                    i + 1 < t.length &&
+                    t[i] !== t[i + 1] &&
+                    t === `${lower.slice(0, i)}${lower[i + 1]}${lower[i]}${lower.slice(i + 2)}`,
+            ),
+    );
+    return mended === undefined ? text : text.replace(word, mended);
+}
+
 /** Alternative spellings of size-scale names. */
 const SIZE_SPELLINGS: Readonly<Record<string, string>> = { minuscule: "miniscule" };
 
@@ -119,8 +147,31 @@ const PROFILE_LABELS = ["integrity", "front", "side", "rear"] as const;
  * occurrence wins). A value runs to the next label on its line.
  */
 export function panelPairs(text: string): Map<string, string> {
-    return labelPairs(text, PANEL);
+    const spaced = text.replace(STRAY_VALUE, "$1 $2\n").replace(FACING_RUN_ON, "$1 ");
+    const pairs = labelPairs(spaced, PANEL);
+    // One armour value for every facing ("Armour: All 30") is each facing's.
+    const all = ALL_FACINGS.exec(spaced)?.[1];
+    if (all !== undefined) {
+        for (const facing of ["front", "side", "rear"]) {
+            if (!pairs.has(facing)) {
+                pairs.set(facing, all);
+            }
+        }
+    }
+    return pairs;
 }
+
+/** A facing run straight into its value by the text layer ("Rear30"). */
+const FACING_RUN_ON = /(?<!\p{L})(front|side|rear|all)(?=\d)/giu;
+/** An armour line giving one value to all facings. */
+const ALL_FACINGS = /\barmou?r\s*:\s*all\s+(\d+)/iu;
+
+/**
+ * A line ending on a word whose number opens the next line, before that
+ * line's label ("Rear" / "30 Capacity: …"): the text layer set the value in
+ * the label's run. It closes the line above.
+ */
+const STRAY_VALUE = /(\p{L})\n(\d+)\s+(?=\p{L}[\p{L} ]*:)/gu;
 
 /** Whether labelled text is a vehicle profile: armour facings and structural integrity. */
 export function isVehicleProfile(pairs: ReadonlyMap<string, string>): boolean {
@@ -234,7 +285,9 @@ export function parseVehicle(pairs: ReadonlyMap<string, string>): ParsedVehicle 
     // The printed type, in the schema's own words: its type, class and drive.
     // A text layer may run the value into the next label ("SpacecraftTactical Speed").
     const typeText = (pairs.get("type") ?? "").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
-    const printed = PRINTED_TYPES.find((t) => t.pattern.test(typeText));
+    const printed =
+        PRINTED_TYPES.find((t) => t.pattern.test(typeText)) ??
+        PRINTED_TYPES.find((t) => t.pattern.test(untransposed(typeText)));
     if (printed !== undefined) {
         system["type"] = printed.type;
         system["vehicleClass"] = printed.vehicleClass;

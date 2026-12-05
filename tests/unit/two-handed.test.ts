@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { applyTwoHandedClasses, twoHandedClasses } from "../../src/infer/two-handed.ts";
+import {
+    applyTwoHandedClasses,
+    applyTwoHandedNames,
+    twoHandedClasses,
+    twoHandedNames,
+} from "../../src/infer/two-handed.ts";
 import type { Entity, JsonObject } from "../../src/types/entity.ts";
+import type { IRTextRun } from "../../src/types/ir.ts";
 
 const weapon = (cls: string, extra: JsonObject = {}): Entity => ({
     blockId: cls,
@@ -55,5 +61,48 @@ describe("two-handed weapon classes", () => {
         expect(((actor.fields["items"] as JsonObject[])[0]?.["system"] as JsonObject)["twoHanded"]).toBe(
             true,
         );
+    });
+
+    it("flags the names a footnote's mark says need two hands", () => {
+        const run = (text: string, x: number, y: number, width: number, size = 9): IRTextRun => ({
+            pageIndex: 3,
+            band: 0,
+            x,
+            y,
+            width,
+            height: size,
+            text,
+            font: "f",
+            weight: "normal",
+            italic: false,
+            size,
+            sizeBucket: 0,
+            column: 0,
+            indent: 0,
+            renderOrder: 0,
+        });
+        const runs = [
+            run("Long", 60, 500, 22),
+            run("Lamp", 85, 500, 22),
+            run("\u2020", 108, 503, 3, 5),
+            run("Wick", 60, 485, 22),
+            run("\u2020\u2020", 83, 488, 6, 5),
+            run("Taper", 60, 470, 25),
+            run("\u2020", 60, 440, 5),
+            run("Lamp is Two-Handed", 68, 440, 90),
+            run("\u2020\u2020", 60, 425, 8),
+            run("Gives light to the Body.", 70, 425, 120),
+        ];
+        const names = twoHandedNames(runs);
+        expect([...(names.get(3) ?? [])]).toEqual(["longlamp"]);
+        const lamp = weapon("melee");
+        lamp.fields["name"] = "Long Lamp";
+        lamp.provenance.pageIndex = 3;
+        const wick = weapon("melee");
+        wick.fields["name"] = "Wick";
+        wick.provenance.pageIndex = 3;
+        applyTwoHandedNames([lamp, wick], names);
+        expect((lamp.fields["system"] as JsonObject)["twoHanded"]).toBe(true);
+        expect((wick.fields["system"] as JsonObject)["twoHanded"]).toBeUndefined();
     });
 });

@@ -81,6 +81,7 @@ import {
     parseGearCategory,
     parseShipComponentType,
     parseWeaponClass,
+    parseShipWeaponType,
     parseWeaponType,
     splitTrailingClass,
 } from "./notation.ts";
@@ -142,12 +143,19 @@ import {
     packName,
     sourceBookLabel,
     toHtml,
+    placeEffect,
     variantizeRulesFields,
     type ItemType,
     type Line,
 } from "./schema.ts";
+import { isLabelRow } from "./stat-labels.ts";
 import { baseSkillLevel, type OriginStepDef, type TargetSchema } from "./targets.ts";
-import { applyTwoHandedClasses, twoHandedClasses } from "./two-handed.ts";
+import {
+    applyTwoHandedClasses,
+    applyTwoHandedNames,
+    twoHandedClasses,
+    twoHandedNames,
+} from "./two-handed.ts";
 import type { ContentType, DetectedNumericGrid, DetectedTable, TableRow } from "./types.ts";
 import { isVehicleProfile, panelPairs, parseVehicle } from "./vehicle.ts";
 import {
@@ -455,6 +463,31 @@ const MIN_GRADES = 3;
  * figure (`effects.<n>.text`), permanent where the effect says so. Null when
  * its rows are not keyed by single damage figures.
  */
+/** The highest severity a critical table grades: a larger number is a roll's range (1-60), not a grade. */
+const MAX_SEVERITY = 20;
+
+/** A named result opening after a sentence's end ("… normally. Damaged: …"). */
+const NAMED_RESULT_START = /(?<=[.!])\s+(?=\p{Lu}[\p{L}' -]{1,30}:\s)/u;
+
+/**
+ * The severities a critical table's grade cell gives: one ("4", "6+") or a
+ * range ("1-3") each, several where rows ran together ("1-3 4-5"). Null
+ * when the cell is no grade.
+ */
+export function gradesOf(cell: string): [number, number][] | null {
+    const parts = cell.trim().split(/\s+/u);
+    const grades = parts.map((part): [number, number] | null => {
+        const m = /^(\d{1,2})(?:\s*[-\u2010-\u2015]\s*(\d{1,2})|\+)?$/u.exec(part);
+        if (m === null) {
+            return null;
+        }
+        const low = Number(m[1]);
+        const high = m[2] === undefined ? low : Number(m[2]);
+        return high >= low && high <= MAX_SEVERITY ? [low, high] : null;
+    });
+    return parts.length > 0 && grades.every((g) => g !== null) ? (grades as [number, number][]) : null;
+}
+
 export function criticalEffects(table: DetectedTable): JsonObject | null {
     const words = (table.tableTitle ?? "").toLowerCase().split(/[^a-z]+/u);
     const pick = <T extends string>(choices: readonly T[]): T | undefined =>
@@ -462,12 +495,23 @@ export function criticalEffects(table: DetectedTable): JsonObject | null {
     const effects: JsonObject = {};
     for (const row of table.rows.filter((r) => !r.isHeaderRow && !r.isSectionHeader)) {
         const cells = [...row.cells].sort((a, b) => a.colIndex - b.colIndex).map((c) => c.text.trim());
-        const grade = /^(\d{1,2})\+?$/u.exec(cells[0] ?? "")?.[1];
+        const grades = gradesOf(cells[0] ?? "");
         const text = cells.slice(1).join(" ").trim();
-        if (grade === undefined || text.length === 0) {
+        if (grades === null || text.length === 0) {
             continue;
         }
-        effects[String(Number(grade))] = { text: toHtml(text), permanent: /\bpermanent/iu.test(text) };
+        // Rows run together ("1-3 4-5") hold as many named results, in order.
+        const named = text.split(NAMED_RESULT_START);
+        const results = grades.length > 1 && named.length === grades.length ? named : [text];
+        if (results.length !== grades.length && grades.length > 1) {
+            continue;
+        }
+        grades.forEach(([low, high], i) => {
+            const result = (results[i] ?? text).trim();
+            for (let grade = low; grade <= high; grade++) {
+                effects[String(grade)] = { text: toHtml(result), permanent: /\bpermanent/iu.test(result) };
+            }
+        });
     }
     if (Object.keys(effects).length < MIN_GRADES) {
         return null;
@@ -907,7 +951,26 @@ function extractTables(
                 (cells.damage === undefined || isEmptyCell(cells.damage)) &&
                 cells.special !== undefined &&
                 !isEmptyCell(cells.special);
-            const rowItemType = quietLoad ? "ammunition" : rowType(type, cells);
+            // A catalogue whose name column is headed by a ship weapon type
+            // ("Torpedoes | Availability") lists varieties of that weapon; rows
+            // under a section of their own list parts fitted to it ("Guidance
+            // Systems"), and a row printing nothing past its name is no item.
+            const weaponKind = parseShipWeaponType(table.headers[0] ?? "");
+            const ownType = rowType(type, cells);
+            const kindListed = ownType === "gear" && weaponKind !== null;
+            if (
+                kindListed &&
+                row.cells.filter((c) => c.colIndex !== nameCol && !isEmptyCell(c.text)).length === 0
+            ) {
+                continue;
+            }
+            const rowItemType = quietLoad
+                ? "ammunition"
+                : kindListed
+                  ? section === null
+                      ? "shipWeapon"
+                      : "shipComponent"
+                  : ownType;
             // A table of upgrades may list armour's and weapons' together: each
             // row's Used With / Upgrade Type cell says which it fits.
             const fits = cells.usedWith ?? "";
@@ -929,6 +992,24 @@ function extractTables(
             }
             if (itemType === "shipWeapon" && cells.type === undefined && section !== null) {
                 cells.type = section;
+            }
+            // A ship weapon table whose name column is headed by a weapon type
+            // ("Torpedoes") lists varieties of it: each row is one of that type,
+            // named with it ("Lamp" → "Lamp Torpedo").
+            const kindHeader =
+                (itemType === "shipWeapon" && section === null) ||
+                (kindListed && itemType === "shipComponent")
+                    ? (table.headers[0] ?? "")
+                    : "";
+            const headedKind = kindHeader === "" ? null : parseShipWeaponType(kindHeader);
+            if (headedKind !== null) {
+                if (itemType === "shipWeapon") {
+                    cells.type ??= kindHeader;
+                }
+                const kind = singularWord(kindHeader.trim());
+                if (!nameKey(name).includes(nameKey(kind))) {
+                    fullName = `${name} ${titleCase(kind)}`;
+                }
             }
             const mapped = mapRow(itemType, cells);
             // A weapon's technology type is named by the section row it sits
@@ -1401,6 +1482,11 @@ export function weaponsPartRules(part: Entry): [string, string][] {
     return [[part.heading.text.trim(), text], ...part.fields.filter((f) => !special(f))];
 }
 
+/** An entry whose text holds a statblock's row of characteristic labels. */
+function printsLabelRow(entry: Entry): boolean {
+    return entry.body.split(/\n+/u).some(isLabelRow);
+}
+
 /**
  * The entries printed as parts of the entry at `index`: those after it, all in
  * one heading style other than its own, within a page — up to the next heading
@@ -1414,7 +1500,9 @@ export function vehicleParts(entries: readonly Entry[], index: number, claimed: 
     }
     const parts: Entry[] = [];
     for (const entry of entries.slice(index + 1)) {
-        const style = parts[0]?.heading.style;
+        // The craft's characteristic panel, under a heading of its own, sets
+        // no style for the parts after it (its weapons, its rules).
+        const style = parts.find((p) => !printsLabelRow(p))?.heading.style;
         // A weapon's boxed profile under the craft's weapons heading carries
         // its list on, whatever its heading's style.
         if (
@@ -1504,6 +1592,12 @@ function addVehicle(out: EntityCollector, entry: Entry, parts: readonly Entry[])
     if (own !== null) {
         rules.push([WEAPONS_RULE, own]);
     }
+    if (rules.filter(isWeapons).every(([, value]) => value.trim().length === 0)) {
+        const listed = listedWeapons([entry, ...parts]);
+        if (listed !== null) {
+            rules.push([WEAPONS_RULE, listed]);
+        }
+    }
     const carried = mountedWeapons(
         out,
         name,
@@ -1533,6 +1627,20 @@ function addVehicle(out: EntityCollector, entry: Entry, parts: readonly Entry[])
     vehicle["items"] = carried;
     out.add("Actor", CRAFT_SEGMENT[kind], vehicle, entry.heading.pageIndex, VEHICLE_BLOCK, unparsed);
     return true;
+}
+
+/**
+ * A weapons label with nothing beside it heads the paragraphs set below it:
+ * those of its entry's body that print weapon profiles are the craft's
+ * weapons. Null when no entry has such a label over such paragraphs.
+ */
+export function listedWeapons(entries: readonly Entry[]): string | null {
+    const listed = entries
+        .filter((e) =>
+            e.fields.some(([label, value]) => WEAPONS_LABEL.test(label) && value.trim().length === 0),
+        )
+        .flatMap((e) => e.body.split(PARAGRAPH_SPLIT).filter((p) => inlineWeapons(p, true).length > 0));
+    return listed.length > 0 ? listed.join("\n") : null;
 }
 
 /** A weapon profile's figures that tell one printing of a weapon from another. */
@@ -1600,11 +1708,25 @@ function mountedWeapons(out: EntityCollector, craft: string, text: string, pageI
                 `${MOUNTED_READING}weapon`,
             );
         }
+        // The craft's own copy carries how many it mounts, and how.
+        const installed: JsonObject = {
+            ...("quantity" in found && found.quantity !== undefined ? { quantity: found.quantity } : {}),
+            ...("mounting" in found && found.mounting !== undefined ? { mounting: found.mounting } : {}),
+            ...("facing" in found && found.facing !== undefined ? { facing: found.facing } : {}),
+        };
         if (!items.some((i) => i["name"] === name)) {
-            items.push({ name, type: "weapon", system: {} });
+            items.push({ name, type: "weapon", system: installed });
         }
     }
     return items;
+}
+
+/** A plural noun in the singular ("Torpedoes" → "Torpedo", "Batteries" → "Battery"). */
+export function singularWord(word: string): string {
+    return word
+        .replace(/ies$/iu, "y")
+        .replace(/(?<=o)es$/iu, "")
+        .replace(/(?<=[^s])s$/iu, "");
 }
 
 /** The reading that gives a weapon from a craft's weapon list. */
@@ -1679,9 +1801,12 @@ function addShips(out: EntityCollector, entries: readonly Entry[]): Set<Entry> {
         const section = entry.sections.map(headingHullType).findLast((t) => t !== null) ?? null;
         const hint = section ?? hull?.type ?? null;
         const own = pairs[i] ?? new Map<string, string>();
+        // The rest of a profile may follow under the next heading (its own,
+        // or the right-hand column of the header's table set after it).
         if (
             waiting !== null &&
-            isShipProfile(own) &&
+            own.size > 0 &&
+            isShipProfile(new Map([...waiting.pairs, ...own])) &&
             !hasShipHeader(own) &&
             entry.heading.pageIndex - waiting.entry.heading.pageIndex <= PROFILE_PAGE_REACH
         ) {
@@ -1988,22 +2113,21 @@ function extractEntries(
         ) {
             item.variantized["category"] = category;
         }
-        out.add(
-            "Item",
-            itemSegment(type),
-            buildItem({
-                type,
-                name: item.name,
-                line: out.line,
-                book: out.sourceBook,
-                page: out.page(entry.heading.pageIndex),
-                description: item.description,
-                system: item.system,
-                variantized: item.variantized,
-            }),
-            entry.heading.pageIndex,
-            `${ENTRY_READING}${type}`,
-        );
+        const fields = buildItem({
+            type,
+            name: item.name,
+            line: out.line,
+            book: out.sourceBook,
+            page: out.page(entry.heading.pageIndex),
+            description: item.description,
+            system: item.system,
+            variantized: item.variantized,
+        });
+        // A power's sheet lists its attack's specials as entries of their own.
+        if (item.nested.length > 0) {
+            fields["flags"] = { [out.target.system]: { nested: item.nested } };
+        }
+        out.add("Item", itemSegment(type), fields, entry.heading.pageIndex, `${ENTRY_READING}${type}`);
         count += 1;
     }
     return count;
@@ -2329,7 +2453,7 @@ function extractOriginPaths(
     const placed = withoutLabelReadings([
         ...origins.filter((o) => !statblockReading(o)),
         ...readFollowingOrigins(entries, origins, out.target.originSteps),
-    ]);
+    ]).filter((o) => !ATTRIBUTION.test(o.name));
     withOwnRules(placed, entries);
     withKeyedTables(placed, keyed);
     withFollowedRules(placed);
@@ -2337,6 +2461,9 @@ function extractOriginPaths(
         addOrigin(out, origin);
     }
 }
+
+/** A line opening on a dash (under a quotation, "– the speaker") credits a speaker; it names no origin. */
+const ATTRIBUTION = /^\s*[-\u2010-\u2015]/u;
 
 /** Pages apart a sibling origin another reading confirms may set an origin's step. */
 const SIBLING_STEP_PAGES = 3;
@@ -3059,6 +3186,35 @@ export function isWorn(listed: JsonValue | undefined, printed: string, heads: Re
     return listed === "gear" && heads.has(headNoun(printed));
 }
 
+/** Fewest words of a defined item's name a listed name may close on and still be that item. */
+const MIN_TAIL_WORDS = 2;
+
+/**
+ * The defined item a listed name closes on, words set before it describing
+ * the creature's own ("Ornate mesh vest" → "Mesh Vest"), or, where it names
+ * its kind after it, the item without that word ("Light carapace armour" →
+ * "Light Carapace"). The longest such name wins; one of fewer than
+ * `MIN_TAIL_WORDS` words names too little to be the item.
+ */
+export function tailItem(printed: string, items: readonly Entity[]): Entity | undefined {
+    const words = printed.trim().split(/\s+/u);
+    const kinds = new Set(items.map((e) => headNoun(String(e.fields["type"]))));
+    const readings = [words];
+    if (words.length > MIN_TAIL_WORDS && kinds.has(headNoun(words.at(-1) ?? ""))) {
+        readings.push(words.slice(0, -1));
+    }
+    for (const reading of readings) {
+        for (let size = reading.length; size >= MIN_TAIL_WORDS; size--) {
+            const key = nameKey(reading.slice(-size).join(" "));
+            const found = items.find((e) => nameKey(String(e.fields["name"])) === key);
+            if (found !== undefined && !(reading === words && size === words.length)) {
+                return found;
+            }
+        }
+    }
+    return undefined;
+}
+
 /** The schema's word for a characteristic in an item named for any one of them ("… Characteristic (X)"). */
 const CHARACTERISTIC_CLASS = "characteristic";
 
@@ -3117,14 +3273,22 @@ export function embedNpcItems(entities: readonly Entity[]): void {
                     listedAs(bare["type"], e.fields["type"]) &&
                     singularKey(String(e.fields["name"])) === singularKey(printed),
             );
-            const byClass =
+            const tail =
                 exact === undefined && plural === undefined
+                    ? tailItem(
+                          printed,
+                          items.filter((e) => listedAs(bare["type"], e.fields["type"])),
+                      )
+                    : undefined;
+            const byClass =
+                exact === undefined && plural === undefined && tail === undefined
                     ? characteristicClassItem(
                           printed,
                           items.filter((e) => listedAs(bare["type"], e.fields["type"])),
                       )
                     : null;
-            const own = exact ?? find(nameKey(listedBase(printed)), bare["type"]) ?? plural ?? byClass?.item;
+            const own =
+                exact ?? find(nameKey(listedBase(printed)), bare["type"]) ?? plural ?? tail ?? byClass?.item;
             // The Item's own spelling where the whole name is its; a listed
             // specialisation or rating stays as printed.
             const whole = exact ?? plural;
@@ -3686,6 +3850,90 @@ export function applyHeadedRules(
     }
 }
 
+/** Item types a table lists in printed variants ("Power Field (Personal)") under one described entry. */
+const VARIANT_ROW_TYPES: ReadonlySet<string> = new Set([
+    "weapon",
+    "armour",
+    "gear",
+    "forceField",
+    "cybernetic",
+]);
+/** Pages apart an entry may stand from the table rows it describes. */
+const VARIANT_PAGE_SPAN = 1;
+/** Fields an entry's prose fills on the rows it describes. */
+const VARIANT_PROSE_FIELDS = ["description", "effect"] as const;
+
+/**
+ * A table may list an item's printed variants ("Power Field (Personal)",
+ * "Power Field (Vehicle/Emplacement)") where the prose describes it once
+ * under the bare name. That entry is no document of its own: each variant
+ * row of its type nearby takes its description and effect where it has
+ * none, and the entry's reading is dropped. Returns the entities kept.
+ */
+export function describeVariantRows(entities: readonly Entity[]): Entity[] {
+    const dropped = new Set<Entity>();
+    for (const base of entities) {
+        const type = String(base.fields["type"]);
+        const system = base.fields["system"];
+        if (
+            base.documentType !== "Item" ||
+            !VARIANT_ROW_TYPES.has(type) ||
+            !base.blockId.startsWith(ENTRY_READING) ||
+            !isJsonObject(system)
+        ) {
+            continue;
+        }
+        const key = nameKey(String(base.fields["name"]));
+        const rows = entities.filter(
+            (e) =>
+                e !== base &&
+                e.fields["type"] === type &&
+                e.blockId.startsWith(TABLE_READING) &&
+                Math.abs(e.provenance.pageIndex - base.provenance.pageIndex) <= VARIANT_PAGE_SPAN &&
+                TRAILING_QUALIFIER.test(String(e.fields["name"])) &&
+                nameKey(String(e.fields["name"]).replace(TRAILING_QUALIFIER, "")) === key,
+        );
+        // An entry holding its own row's values (a "Medikit" row beside
+        // "Medikit (Advanced)") is an item of its own, not a description.
+        if (rows.length === 0 || !isBlank(system["availability"]) || !isBlank(system["weight"])) {
+            continue;
+        }
+        for (const row of rows) {
+            const own = row.fields["system"];
+            if (!isJsonObject(own)) {
+                continue;
+            }
+            for (const field of VARIANT_PROSE_FIELDS) {
+                if (!isBlank(system[field]) && isBlank(own[field])) {
+                    own[field] = structuredClone(system[field]) as JsonValue;
+                }
+            }
+        }
+        dropped.add(base);
+    }
+    return entities.filter((e) => !dropped.has(e));
+}
+
+/**
+ * A critical injury is its effects graded by severity: a headed entry that
+ * holds none (prose under a section that names criticals, a worked example)
+ * is no critical injury, and is dropped. A critical table is kept whole.
+ */
+export function withoutUngradedCriticals(entities: readonly Entity[]): Entity[] {
+    return entities.filter((e) => {
+        const system = e.fields["system"];
+        if (
+            e.fields["type"] !== "criticalInjury" ||
+            !e.blockId.startsWith(ENTRY_READING) ||
+            !isJsonObject(system)
+        ) {
+            return true;
+        }
+        const effects = system["effects"];
+        return isJsonObject(effects) && Object.keys(effects).length > 0;
+    });
+}
+
 /** What the document defines each name as: its talents, traits and skills, by name. */
 function kindsOf(entities: readonly Entity[]): KindOf {
     const kinds = new Map<string, "talent" | "trait" | "skill">();
@@ -3827,9 +4075,32 @@ export function withShortenedRowsJoined(read: readonly Entity[]): Entity[] {
                 o.blockId.startsWith(ENTRY_READING) &&
                 String(o.fields["name"]).trim().toLowerCase().startsWith(prefix),
         );
-        const entryName = entries.length === 1 ? entries[0]?.fields["name"] : undefined;
+        // A row may set the qualifier after the name its entry's heading sets
+        // it before ("Rosarius (Maccabien)" for "Maccabien Rosarius").
+        const reordered = qualifierFirst(name);
+        const turned =
+            reordered === name
+                ? []
+                : read.filter(
+                      (o) =>
+                          o.pack === e.pack &&
+                          o.blockId.startsWith(ENTRY_READING) &&
+                          nameKey(String(o.fields["name"])) === nameKey(reordered),
+                  );
+        const entryName =
+            entries.length === 1
+                ? entries[0]?.fields["name"]
+                : turned.length === 1
+                  ? turned[0]?.fields["name"]
+                  : undefined;
         return typeof entryName === "string" ? { ...e, fields: { ...e.fields, name: entryName } } : e;
     });
+}
+
+/** A name with a closing one-word qualifier, read with the qualifier first ("Field (Lathe-pattern)" → "Lathe-pattern Field"). */
+export function qualifierFirst(name: string): string {
+    const m = /^(?<base>.+?)\s*\((?<qualifier>\p{L}+(?:-\p{L}+)*)\)$/u.exec(name.trim());
+    return m?.groups === undefined ? name : `${m.groups["qualifier"]} ${m.groups["base"]}`;
 }
 
 export function consolidate(
@@ -3894,6 +4165,17 @@ export function consolidate(
             head.unparsed = unparsed;
         }
         preferTableBenefit(head, group);
+        // A craft's list may count its guns in the plural ("Lamp guns") where
+        // another reading prints the weapon's own name ("Lamp gun"): that one.
+        if (head.blockId.startsWith(MOUNTED_READING)) {
+            const plural = String(head.fields["name"]);
+            const single = group
+                .map((e) => String(e.fields["name"]))
+                .find((n) => n !== plural && nameKey(n) === singularKey(plural));
+            if (single !== undefined) {
+                head.fields["name"] = single;
+            }
+        }
         // A statblock is cited by its own entry; a same-named one elsewhere
         // (an illustration) does not move it.
         if (head.documentType === "Item") {
@@ -3943,7 +4225,12 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     const { tables, unclassified, tableRuns, advancement, tableOrigins, keyed } = extractTables(ir, out, log);
     // A statblock's panel is no running prose: its lines join no entry.
     const numeric = detectNumericGrids(ir);
-    const detected = detectEntries(ir, new Set([...tableRuns, ...numeric.flatMap((g) => g.panelRuns ?? [])]));
+    // A legal notice is no entry: no rule or item prints a copyright sign in its text.
+    const detected = detectEntries(
+        ir,
+        new Set([...tableRuns, ...numeric.flatMap((g) => g.panelRuns ?? [])]),
+        (pageIndex) => out.page(pageIndex),
+    ).filter((e) => !e.body.includes("©"));
     log.debug(
         `read: ${ir.pages.length} pages, ${ir.runs.length} text runs, ${ir.pages.filter((p) => !p.hasTextLayer).length} pages without a text layer`,
     );
@@ -4030,7 +4317,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         }),
     );
     moveContinuingCareers(out.entities, target);
-    const entities = consolidate(
+    const consolidated = consolidate(
         out.entities,
         descriptions,
         headedProse(detected),
@@ -4039,6 +4326,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         new Set([...out.usedWith.keys(), ...out.ownEntryAmmunition]),
         headingSpellings(detected),
     );
+    const entities = withoutUngradedCriticals(describeVariantRows(consolidated));
     dropWeaponComponents(entities);
     applyHeadedRules(entities, headedRules(detected), line);
     embedNpcItems(entities);
@@ -4047,6 +4335,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
     applyIdentifiers(entities);
     applyCuePresets(entities);
     applyCyberneticTypes(entities);
+    applyTwoHandedNames(entities, twoHandedNames(ir.runs));
     applyTwoHandedClasses(entities, twoHandedClasses(ir.runs.map((r) => r.text).join(" ")));
     applyAmmunitionWeaponTypes(entities, out.usedWith);
     applyGrenadeTypes(entities);
@@ -4061,6 +4350,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         const system = entity.fields["system"];
         if (entity.documentType === "Item" && isJsonObject(system)) {
             variantizeRulesFields(system, line, String(entity.fields["type"]));
+            placeEffect(system, String(entity.fields["type"]));
         }
     }
     log.info(

@@ -14,6 +14,12 @@ import type { RowCells } from "./rows.ts";
 export interface InlineWeapon {
     name: string;
     cells: RowCells;
+    /** How many a craft's weapon list says it carries ("Two … Cannons"), when more than one. */
+    quantity?: number;
+    /** The schema mounting a craft's weapon list names before it ("Turret-mounted"). */
+    mounting?: string;
+    /** The one schema facing a craft's weapon profile prints ("Facing Front"). */
+    facing?: string;
 }
 
 /**
@@ -33,6 +39,26 @@ const MIN_PARTS = 2;
 /** Most words a weapon's name runs to; more is a sentence leading up to the bracket. */
 const MAX_NAME_WORDS = 4;
 
+/**
+ * A name of more words than a weapon's is a sentence leading up to the
+ * bracket ("Its arm is fitted with a wick maul"): the words after its last
+ * joining word name the weapon, when there are few enough.
+ */
+function afterLead(text: string): string {
+    const words = text.split(/\s+/u).filter((w) => w.length > 0);
+    if (words.length <= MAX_NAME_WORDS) {
+        return text;
+    }
+    const join = words.findLastIndex((w) => /^(?:with|or|and)$/iu.test(w));
+    const tail = words.slice(join + 1);
+    return join >= 0 && tail.length > 0 && tail.length <= MAX_NAME_WORDS ? tail.join(" ") : text;
+}
+
+/** A part without a closing bracketed aside ("220m (2 units)" → "220m"). */
+function withoutAside(part: string): string {
+    return part.replace(/\s*\([^()]*\)$/u, "");
+}
+
 /** Capitalise each word of a name the text set in lower case ("wick lamp" → "Wick Lamp"). */
 function asName(text: string): string {
     return text.replace(/(^|\s)(\p{Ll})/gu, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
@@ -40,16 +66,95 @@ function asName(text: string): string {
 
 /**
  * A craft's weapon list: its weapons are mounted ("Turret-mounted X (…)",
- * "with co-axial mounted Y (…)"), their profiles open on a facing or the range
- * rather than a class, and they are of the schema's vehicle class.
+ * "with co-axial mounted Y (…)", "2 Co-pilot operated Z (…)"), their profiles open on a facing or the range
+ * rather than a class, and they are of the schema's vehicle class. One
+ * weapon's profile may run straight on into the next weapon's name.
  */
 const MOUNTED_PROFILE =
-    /(?<=^|[,;:\n•†]\s*|\b(?:or|and|with)\s+)(?<name>\p{L}[\p{L}\p{N}'’ -]{0,60}?)\s*\((?<profile>[^()]*(?:\([^()]*\)[^()]*)*)\)/gu;
+    /(?<=^|[,;:\n•†]\s*|\)\s+|\b(?:or|and|with)\s+)(?<name>(?:\d{1,2}\s+)?\p{L}[\p{L}\p{N}'’ -]{0,60}?)\s*\((?<profile>[^()]*(?:\([^()]*\)[^()]*)*)\)/gu;
 /** The mounting a craft's weapon list names before a weapon: "Turret-mounted", "Co-Axial mounted", "Fixed". */
-const MOUNTING = /^(?:(?:[\p{L}]+(?:[- ][\p{L}]+)?[- ])?mounted|fixed)\s+/iu;
+const MOUNTING = /^(?:(?<how>[\p{L}]+(?:[- ][\p{L}]+)?)[- ])?mounted\s+|^(?<fixed>fixed)\s+/iu;
+/** The crew member a craft's weapon list says fires a weapon: "Pilot-operated", "Gunner operated", wherever it stands. */
+const OPERATED = /(?<=^|\s)\p{L}+(?:-\p{L}+)*[- ]operated(?:\s+|-(?=\p{L}))/iu;
+/** A count a craft's weapon list sets before weapons it carries several of. */
+const COUNT = /^(?<count>\d+|two|three|four|five|six|seven|eight|nine|ten)\s+/iu;
+const COUNT_WORDS: Readonly<Record<string, number>> = {
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+};
+/** A facing word set before a weapon's name, with more of the name after it. */
+const LEADING_FACING = /^(?:forward|fore|aft|rearward|dorsal|ventral)\s+(?=\S+\s+\S)/iu;
+/** The schema's weapon mountings (fixed, hull, turret, sponson, coaxial, pintle). */
+const MOUNTINGS: ReadonlySet<string> = new Set(["fixed", "hull", "turret", "sponson", "coaxial", "pintle"]);
+
+/**
+ * A craft's weapon as its list names it, without the count, crew member and
+ * mounting set before it ("Two Pilot-operated Turret-mounted Lamp Guns" →
+ * "Lamp Gun", 2, turret). A count of several names the weapon in the plural.
+ */
+export function mountedName(printed: string): { name: string; quantity: number; mounting: string } {
+    let name = printed;
+    let quantity = 1;
+    let mounting = "";
+    for (;;) {
+        const count = COUNT.exec(name);
+        if (count !== null) {
+            const word = (count.groups?.["count"] ?? "").toLowerCase();
+            quantity = COUNT_WORDS[word] ?? Number(word);
+            name = name.slice(count[0].length);
+            continue;
+        }
+        // A facing set before the name ("Forward Lamp Gun") is where it points.
+        const facing = LEADING_FACING.exec(name);
+        if (facing !== null) {
+            name = name.slice(facing[0].length);
+            continue;
+        }
+        if (OPERATED.test(name)) {
+            name = name.replace(OPERATED, "");
+            continue;
+        }
+        const mounted = MOUNTING.exec(name);
+        if (mounted !== null) {
+            const how = (mounted.groups?.["how"] ?? mounted.groups?.["fixed"] ?? "")
+                .toLowerCase()
+                .replace(/[- ]/gu, "");
+            if (MOUNTINGS.has(how)) {
+                mounting = how;
+            }
+            name = name.slice(mounted[0].length);
+            continue;
+        }
+        break;
+    }
+    if (quantity > 1) {
+        name = name.replace(/(?<=[^s])s$/u, "");
+    }
+    return { name, quantity, mounting };
+}
 /** A profile part naming the weapon's facing ("Front Facing", "Front-Facing"). */
 const FACING =
     /\bfacing\b|^(?:front|fore|aft|sides?|rear|left|right|hull|turret)(?:\s*\/\s*(?:front|fore|aft|sides?|rear|left|right))*$/iu;
+/** A profile part printing one facing; a choice of several fits no single schema value. */
+const ONE_FACING = /^facing\s+(?<facing>\p{L}+)$/iu;
+/** Printed facings as the schema's facing values. */
+const FACINGS: Readonly<Record<string, string>> = {
+    front: "front",
+    fore: "front",
+    rear: "rear",
+    aft: "rear",
+    left: "left",
+    right: "right",
+    all: "all",
+    any: "all",
+};
 /** The schema's weapon class for weapons mounted on a craft. */
 const MOUNTED_CLASS = "vehicle";
 /** A word joining a name to another, or to a choice: "or", "with", "either". */
@@ -64,14 +169,22 @@ const MELEE_CLASS = "melee";
 export function inlineWeapons(text: string, mounted = false): InlineWeapon[] {
     const out: InlineWeapon[] = [];
     for (const m of text.matchAll(mounted ? MOUNTED_PROFILE : PROFILE)) {
-        const rawName = m.groups?.["name"]?.trim().replace(LEADING_JOIN, "").replace(MOUNTING, "") ?? "";
+        const listed = afterLead(m.groups?.["name"]?.trim() ?? "").replace(LEADING_JOIN, "");
+        // A count, crew member or mounting before the name is no part of it,
+        // in a craft's list or in prose describing one.
+        const { name: rawName, quantity, mounting } = mountedName(listed);
         const profile = m.groups?.["profile"] ?? "";
         // A profile is set off by semicolons; one with none, set off by commas
         // instead, separates its parts at commas outside brackets.
         const separator = profile.includes(";") ? /;/u : /,(?![^(]*\))/u;
-        const printed = profile
-            .split(separator)
-            .map((p) => p.trim().replace(RANGE_LABEL, ""))
+        const parts = profile.split(separator).map((p) => p.trim());
+        const facing = mounted
+            ? parts
+                  .map((p) => FACINGS[ONE_FACING.exec(p)?.groups?.["facing"]?.toLowerCase() ?? ""])
+                  .find((f) => f !== undefined)
+            : undefined;
+        const printed = parts
+            .map((p) => p.replace(RANGE_LABEL, ""))
             .filter((p) => !(mounted && FACING.test(p)));
         // A profile opens on its class (a craft's may set its facings first); a
         // craft's weapon printing none is of the vehicle class; any other
@@ -107,8 +220,9 @@ export function inlineWeapons(text: string, mounted = false): InlineWeapon[] {
                 cells.damage ??= part;
             } else if (cells.rof === undefined && parseRateOfFire(part) !== null) {
                 cells.rof = part;
-            } else if (cells.range === undefined && parseRange(part) !== null) {
-                cells.range = part;
+            } else if (cells.range === undefined && parseRange(withoutAside(part)) !== null) {
+                // A range may give its scale on another map in brackets ("220m (2 units)").
+                cells.range = withoutAside(part);
             } else if (
                 cells.reload === undefined &&
                 parseReload(part) !== null &&
@@ -136,7 +250,13 @@ export function inlineWeapons(text: string, mounted = false): InlineWeapon[] {
         if (loose.length > 0) {
             cells.special = loose.join(", ");
         }
-        out.push({ name: asName(rawName), cells });
+        out.push({
+            name: asName(rawName),
+            cells,
+            ...(quantity > 1 ? { quantity } : {}),
+            ...(mounting === "" ? {} : { mounting }),
+            ...(facing === undefined ? {} : { facing }),
+        });
     }
     return out;
 }

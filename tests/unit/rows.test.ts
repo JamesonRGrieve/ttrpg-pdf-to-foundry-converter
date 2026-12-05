@@ -58,6 +58,12 @@ describe("weapon-table load rows", () => {
         expect(rowType("weapon", engine)).toBe("gear");
         // A repeated header row is no item.
         expect(rowType("weapon", { ...engine, weight: "Wt.", availability: "Availability" })).toBeNull();
+        // A line that prints a price or a renown in place of an availability.
+        const { availability: _, ...unpriced } = engine;
+        expect(rowType("weapon", { ...unpriced, cost: "20" })).toBe("gear");
+        expect(rowType("weapon", { ...unpriced, cost: "—", renown: "Famed" })).toBe("gear");
+        expect(rowType("weapon", unpriced)).toBeNull();
+        expect(rowType("weapon", { ...unpriced, weight: "Wt", cost: "Req", renown: "Renown" })).toBeNull();
     });
 
     it("drops weapon-table rows that print no weapon profile", () => {

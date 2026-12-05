@@ -62,6 +62,19 @@ export function classifyTable(table: DetectedTable): Classification {
         return { contentType: armed ? "ship-weapon" : "ship-component", confidence: 0.9 };
     }
 
+    // A critical rating beside a damage and no penetration is a ship weapon's
+    // profile (a torpedo's, printing its speed and range in place of hulls).
+    if (
+        headers.includes("crit rating") &&
+        headers.some((h) => headerRole(h) === "damage") &&
+        // Space and ship points beside them, with no hulls, are a table of
+        // modifiers to a component's profile.
+        !headers.includes("space") &&
+        !headers.some((h) => headerRole(h) === "penetration")
+    ) {
+        return { contentType: "ship-weapon", confidence: 0.8 };
+    }
+
     const weaponScore = headerOverlap(headers, WEAPON_HEADERS);
     // Rate of fire, weapon class, reload and clip appear in no other table kind.
     if (

@@ -11,6 +11,7 @@ import {
     parseWeaponCapacity,
     printedHull,
     shipPairs,
+    valueBeforeLabel,
 } from "../../src/infer/voidcraft.ts";
 
 const HEADER: [string, string][] = [
@@ -162,5 +163,14 @@ describe("hull types", () => {
         expect(printedHull("Space Station")).toBe("space-station");
         expect(printedHull("Cruiser Lantern captains are wary of it")).toBe("cruiser");
         expect(printedHull("A drifting lantern of old wicks")).toBeNull();
+    });
+});
+
+describe("valueBeforeLabel", () => {
+    it("sets a value the text layer ran into the next label back before it", () => {
+        expect(valueBeforeLabel("Armour:2 20 (24 Prow)")).toBe("2 Armour: 20 (24 Prow)");
+        expect(valueBeforeLabel("WeaponCapacity:2 Prow 1")).toBe("2 Weapon Capacity: Prow 1");
+        expect(valueBeforeLabel("Lamplight:2 more")).toBe("Lamplight:2 more");
+        expect(valueBeforeLabel("5 Manoeuvrability: +15")).toBe("5 Manoeuvrability: +15");
     });
 });

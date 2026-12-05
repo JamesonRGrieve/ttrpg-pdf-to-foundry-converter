@@ -1,0 +1,175 @@
+{
+    "compatibility": {
+        "minimum": "13",
+        "verified": "14"
+    },
+    "description": "Compendium packs converted by foundry-pdf-parser from PDFs its user supplied, for the wh40k-rpg system.",
+    "esmodules": [
+        "scripts/update-check.js"
+    ],
+    "flags": {
+        "foundry-pdf-parser": {
+            "engineVersion": "0.2.0",
+            "extractor": "pdfjs-dist 4.10.38 + pdf-lib 1.17.1",
+            "irVersion": 64,
+            "ocr": "tesseract.js@7.0.0+core@7.0.0/simd-lstm+@tesseract.js-data/eng@1.0.0/4.0.0_best_int+psm3+dpi300+words2|ppocr@1.4.2/ch_PP-OCRv4_det_infer.onnx+ch_PP-OCRv4_rec_infer.onnx+ort@1.30.0/wasm1+det/2+rec48+r19",
+            "release": "2026-12-05-12-54",
+            "renderer": "mupdf@1.28.1/300dpi/gray",
+            "target": "dh2"
+        }
+    },
+    "id": "pdf-compendium-dh2-e52626a6aafc",
+    "packFolders": [
+        {
+            "name": "PDF Compendium e52626a6aafc",
+            "packs": [
+                "dh2-untitled-actors-bestiary",
+                "dh2-untitled-items-armour",
+                "dh2-untitled-items-mutations",
+                "dh2-untitled-items-talents",
+                "dh2-untitled-items-weapons",
+                "dh2-untitled-rolltables"
+            ]
+        }
+    ],
+    "packs": [
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "actors-bestiary",
+                    "homebrew": false,
+                    "line": "dh2"
+                }
+            },
+            "label": "Untitled Actors Bestiary",
+            "name": "dh2-untitled-actors-bestiary",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-actors-bestiary",
+            "system": "wh40k-rpg",
+            "type": "Actor"
+        },
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "armour",
+                    "homebrew": false,
+                    "line": "dh2",
+                    "startingEquipment": 1001
+                }
+            },
+            "label": "Untitled Items Armour",
+            "name": "dh2-untitled-items-armour",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-items-armour",
+            "system": "wh40k-rpg",
+            "type": "Item"
+        },
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "mutations",
+                    "homebrew": false,
+                    "line": "dh2"
+                }
+            },
+            "label": "Untitled Items Mutations",
+            "name": "dh2-untitled-items-mutations",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-items-mutations",
+            "system": "wh40k-rpg",
+            "type": "Item"
+        },
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "talents",
+                    "homebrew": false,
+                    "line": "dh2"
+                }
+            },
+            "label": "Untitled Items Talents",
+            "name": "dh2-untitled-items-talents",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-items-talents",
+            "system": "wh40k-rpg",
+            "type": "Item"
+        },
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "weapons",
+                    "homebrew": false,
+                    "line": "dh2",
+                    "startingEquipment": 1002
+                }
+            },
+            "label": "Untitled Items Weapons",
+            "name": "dh2-untitled-items-weapons",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-items-weapons",
+            "system": "wh40k-rpg",
+            "type": "Item"
+        },
+        {
+            "flags": {
+                "foundry-pdf-parser": {
+                    "release": "2026-12-05-12-54"
+                },
+                "wh40k-rpg": {
+                    "category": "rolltables",
+                    "homebrew": false,
+                    "line": "dh2"
+                }
+            },
+            "label": "Untitled Rolltables",
+            "name": "dh2-untitled-rolltables",
+            "ownership": {
+                "ASSISTANT": "OWNER",
+                "PLAYER": "OBSERVER"
+            },
+            "path": "packs/dh2-untitled-rolltables",
+            "system": "wh40k-rpg",
+            "type": "RollTable"
+        }
+    ],
+    "relationships": {
+        "systems": [
+            {
+                "id": "wh40k-rpg",
+                "type": "system"
+            }
+        ]
+    },
+    "title": "PDF Compendium: untitled (2026-12-05-12-54)",
+    "version": "2026-12-05-12-54"
+}

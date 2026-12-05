@@ -207,6 +207,8 @@ const RULES = {
         melee: "weapon.melee",
     } as Readonly<Record<string, string>>,
     armourType: {
+        // Basic armour (leathers, robes, bodygloves) shares the leather icon.
+        basic: "armour.primitive",
         flak: "armour.flak",
         mesh: "armour.mesh",
         carapace: "armour.carapace",
@@ -364,6 +366,9 @@ export function iconFor(doc: JsonObject): string | null {
     return path === undefined ? null : `${ICON_CDN}/${path}.svg`;
 }
 
+/** Foundry's own placeholder portrait, which the system authors on actors with no art. */
+export const PORTRAIT_PLACEHOLDER = "icons/svg/mystery-man.svg";
+
 /** A document body given its default icon when it has no image of its own. */
 function withIcon(doc: JsonObject): JsonObject {
     if (typeof doc["img"] === "string" && doc["img"] !== "") {
@@ -391,6 +396,12 @@ export function applyDefaultIcons(entities: readonly Entity[]): void {
             const icon = withIcon(e.fields as JsonObject)["img"];
             if (typeof icon === "string") {
                 e.fields["img"] = icon;
+            } else if (e.documentType === "Actor") {
+                // An actor the page gives no art and the icon rules no icon
+                // carries the system's portrait placeholder, on its token too:
+                // the system's image audit lists it as still wanting art.
+                e.fields["img"] = PORTRAIT_PLACEHOLDER;
+                e.fields["prototypeToken"] = { texture: { src: PORTRAIT_PLACEHOLDER } };
             }
         }
     }

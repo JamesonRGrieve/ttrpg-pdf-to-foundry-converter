@@ -190,6 +190,9 @@ export function cleanName(raw: string): string {
             // Alternatives joined by a slash are one name ("Hood/Cowl"); a
             // space the text layer puts after the slash is not printed.
             .replace(/(?<=\p{L})\/ (?=\p{L})/gu, "/")
+            // A word hyphenated at a line's end is one word ("Wick-" / "Trimmer");
+            // a hyphen left open before a conjunction is printed so ("Wick- or Oil-Lamp").
+            .replace(/(?<=\p{L})- (?!(?:or|and|nor|to)\b)(?=\p{L})/gu, "-")
             .replace(/[\s:,.;]+$/u, "")
             .trim(),
     );

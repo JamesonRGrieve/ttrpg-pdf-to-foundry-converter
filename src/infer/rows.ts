@@ -63,6 +63,13 @@ function mapping(): RowMapping {
 /** A cell that prints a value (not absent, empty or a dash). */
 const filled = (cell: string | undefined): cell is string => cell !== undefined && !isEmptyCell(cell);
 
+/**
+ * A damage cell that holds no figure to roll — a word ("Special") or a note
+ * mark alone (the damage is the ammunition's) — prints no damage profile,
+ * as a dash does. A characteristic bonus ("SB") is a figure.
+ */
+const rollsNoDamage = (cell: string): boolean => !/\d|\bSB\b/iu.test(cell);
+
 /** Parse `cells[role]` with `parse`; record it as unparsed when present but unreadable. */
 function read<T>(out: RowMapping, cells: RowCells, role: Role, parse: (s: string) => T | null): T | null {
     const text = cells[role];
@@ -153,7 +160,8 @@ function weapon(printed: RowCells): RowMapping {
         out.system["damage"] = {
             // A printed dash stays the notation's "no damage"; an unprinted
             // type takes the schema's initial value.
-            formula: damage?.formula ?? (filled(cells.damage) ? "" : NO_DAMAGE),
+            formula:
+                damage?.formula ?? (filled(cells.damage) && !rollsNoDamage(cells.damage) ? "" : NO_DAMAGE),
             type: damage === null || damage.type === "" ? INITIAL_DAMAGE_TYPE : damage.type,
             bonus: damage?.bonus ?? 0,
             penetration: pen ?? 0,
@@ -242,6 +250,10 @@ function shipFit(cells: RowCells): RowMapping {
     if (points !== null) {
         out.system["shipPoints"] = points;
     }
+    const availability = read(out, cells, "availability", parseAvailability);
+    if (availability !== null) {
+        out.system["availability"] = availability;
+    }
     return out;
 }
 
@@ -266,7 +278,8 @@ function shipWeapon(cells: RowCells): RowMapping {
         ["crit", "crit"],
         ["range", "range"],
     ] as const) {
-        const value = read(out, cells, role, parseInteger);
+        // A critical rating may print its threshold as "9+".
+        const value = read(out, cells, role, (raw) => parseInteger(raw.replace(/(?<=\d)\+\s*$/u, "")));
         if (value !== null) {
             out.system[key] = value;
         }
@@ -431,6 +444,11 @@ export function rowType(type: ItemType, cells: RowCells): ItemType | null {
     // whose protection rating is a dash is no field (a rating set as a rule,
     // "Psy Rating x9", still is one), but armour where it prints armour
     // points, else a piece of gear.
+    // A row that prints words where the rating goes is a note set under the
+    // table ("Protects against | psychic powers only."), not a field.
+    if (type === "forceField" && filled(cells.protection) && !/\d/u.test(cells.protection ?? "")) {
+        return null;
+    }
     if (type === "forceField" && cells.protection !== undefined && !filled(cells.protection)) {
         return filled(cells.armourPoints) && parseArmourPoints(cells.armourPoints) !== null
             ? "armour"
@@ -446,12 +464,13 @@ export function rowType(type: ItemType, cells: RowCells): ItemType | null {
     });
     if (!readable) {
         // A weapon table may list an item that is no weapon — every weapon
-        // column a dash — with its weight and availability: a piece of gear.
-        return type === "weapon" &&
-            filled(cells.weight) &&
-            parseWeight(cells.weight) !== null &&
-            filled(cells.availability) &&
-            parseAvailability(cells.availability) !== null
+        // column a dash — with its weight and how it is acquired (an
+        // availability, a price or a renown): a piece of gear.
+        const acquired =
+            (filled(cells.availability) && parseAvailability(cells.availability) !== null) ||
+            (filled(cells.cost) && parseCost(cells.cost) !== null) ||
+            filled(cells.renown);
+        return type === "weapon" && filled(cells.weight) && parseWeight(cells.weight) !== null && acquired
             ? "gear"
             : null;
     }

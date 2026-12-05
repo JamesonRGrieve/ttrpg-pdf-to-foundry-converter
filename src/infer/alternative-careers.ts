@@ -36,7 +36,14 @@ export interface AlternativeCareer {
  * layer lost ("Sister oblatia", "MeChaniCuS SeCuTor") read in title case.
  */
 function nameOf(heading: string): string {
-    const words = heading.replace(/\s+/gu, " ").replace(BECOMING, "").trim().split(" ");
+    const words = heading
+        .replace(/\s+/gu, " ")
+        .replace(BECOMING, "")
+        .trim()
+        // A word in capitals whose last letter is the initial of the word
+        // after it, set in small capitals the text layer lost ("WICKL ane").
+        .replace(/(?<=\b\p{Lu}{2,})(\p{Lu}) (?=\p{Ll}{2,}\b)/gu, " $1")
+        .split(" ");
     // A display initial set apart from the rest of its word ("S ky Terror")
     // is that word's, with every lower-case fragment the rest broke into
     // ("B at tlesuit Pilot"), up to the next capitalised word.
@@ -169,6 +176,15 @@ function rankLines(text: string): { rank: number; title: string; minXp: number |
 /** A label naming a requirement ("Other Requirements", "Requires"). */
 const REQUIREMENT_LABEL = /\brequire/iu;
 
+/** A requirement opening on a rank ("Rank 1", "Rank 4 or more, Willpower 45+"). */
+const REQUIRED_RANK = /^\s*rank\s+\d{1,2}\b/iu;
+
+/** A rank that replaces another career's ("Replaces Rank 1 Lamplighter"): that career is its host. */
+const REPLACES = /\breplac/iu;
+
+/** The host text of a path that names no career: open to any. */
+const ANY_CAREER = "Any";
+
 /**
  * "Any except for A or B", "Any <kind of character> except A": every career
  * but those. A qualifier on the kind of character ("Any Unlit …") stays
@@ -254,6 +270,19 @@ function titledRanks(table: AdvancementTable): { rank: number; title: string; mi
     });
 }
 
+/** A labelled line ("Required Careers: Scum") read as a heading of its own, or left in the prose. */
+const LABELLED_LINE = /^\s*(?<label>\p{L}[\p{L} ]{2,30}):\s*(?<value>\S.*)$/u;
+
+/** The labelled lines an entry's heading or prose carries, as fields. */
+function lineFields(entry: Entry): [string, string][] {
+    return [entry.heading.text, ...entry.body.split(/\n+/u)].flatMap((line) => {
+        const m = LABELLED_LINE.exec(line);
+        return m?.groups === undefined
+            ? []
+            : [[m.groups["label"] ?? "", (m.groups["value"] ?? "").trim()] as [string, string]];
+    });
+}
+
 /**
  * The document's alternative careers and the advancement tables printed with
  * each: those nearer its fields than any other path's. Their ranks are
@@ -267,13 +296,60 @@ export function readAlternativeCareers(
     kindOf: KindOf,
 ): AlternativeCareer[] {
     const names = careerStep.labels.map((l) => new RegExp(`\\b${l}s?\\b`, "iu"));
-    const found = entries.flatMap((entry) => {
-        const host = entry.fields.find(
+    // A host label closing the prose before it, its words run together by the
+    // text layer ("… lawlessness, RequiredCareers: Lamplighter").
+    const closing = new RegExp(
+        `(?:^|[\\s,.;])(?<label>\\p{Lu}\\p{Ll}+\\s*(?:${careerStep.labels.join("|")})s?)\\s*:\\s*(?<value>[^:\\n]+)$`,
+        "iu",
+    );
+    const closingField = (entry: Entry): [string, string][] => {
+        const m = closing.exec(entry.body.trim());
+        const label = m?.groups?.["label"]?.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " ");
+        return label === undefined ? [] : [[label, (m?.groups?.["value"] ?? "").trim()]];
+    };
+    const found = entries.flatMap((entry, i) => {
+        const named = [...entry.fields, ...lineFields(entry), ...closingField(entry)].find(
             ([label]) => names.some((n) => n.test(label)) && label.trim().split(/\s+/u).length > 1,
         );
         // The rank it opens at, or the experience a character must have spent to take it.
         const rank = entry.fields.find(([label]) => RANK_LABEL.test(label) || EXPERIENCE_LABEL.test(label));
-        return host === undefined || rank === undefined ? [] : [{ entry, host, rank }];
+        if (named !== undefined && rank !== undefined) {
+            return [{ entry, host: named, rank }];
+        }
+        // A path whose requirements open on a rank ("Requirements: Rank 4 or
+        // more, …"), naming no career it branches from, with its advance
+        // table printed beside it, is open to every career; its other
+        // requirements stay requirements.
+        const rankRequired = entry.fields.find(
+            ([label, value]) =>
+                REQUIRED_RANK.test(value) &&
+                !REPLACES.test(value) &&
+                (RANK_LABEL.test(label) || REQUIREMENT_LABEL.test(label)),
+        );
+        const tabled = tables.some(
+            (t) =>
+                t.kind === "advances" && Math.abs(t.pageIndex - entry.heading.pageIndex) <= TABLE_PAGE_REACH,
+        );
+        if (named !== undefined || rankRequired === undefined || !tabled) {
+            return [];
+        }
+        // Its host printed just above its fields, set off as an entry of its
+        // own; a list broken off on a comma reads on into its heading.
+        const before = entries[i - 1];
+        const above =
+            before?.heading.pageIndex === entry.heading.pageIndex
+                ? before.fields.find(
+                      ([label]) => names.some((n) => n.test(label)) && label.trim().split(/\s+/u).length > 1,
+                  )
+                : undefined;
+        const host: [string, string] =
+            above === undefined
+                ? ["", ANY_CAREER]
+                : [
+                      above[0],
+                      /,\s*$/u.test(above[1]) ? `${above[1].trim()} ${entry.heading.text.trim()}` : above[1],
+                  ];
+        return [{ entry, host, rank: rankRequired }];
     });
     const index = new Map(entries.map((e, i) => [e, i] as const));
     // Each one's section opens at its title: the largest heading between the
@@ -285,7 +361,23 @@ export function readAlternativeCareers(
             .slice(from, i + 1)
             .filter((e) => e.heading.pageIndex >= entry.heading.pageIndex - TABLE_PAGE_REACH);
         const size = Math.max(...span.map((e) => e.heading.size));
-        return span.find((e) => e.heading.size === size) ?? entry;
+        // The nearest such heading before its fields: a chapter title set as
+        // large on an earlier page heads the chapter, not the path.
+        let at = span.findLastIndex((e) => e.heading.size === size);
+        // A title wrapped over lines opens at its first: a bodiless line as
+        // large above it on its page, past bodiless copies of it in another face.
+        const bodiless = (e: Entry | undefined): boolean =>
+            e !== undefined && e.body.trim().length === 0 && e.fields.length === 0;
+        for (
+            let k = at - 1;
+            k >= 0 && bodiless(span[k]) && span[k]?.heading.pageIndex === span[at]?.heading.pageIndex;
+            k--
+        ) {
+            if (span[k]?.heading.size === size) {
+                at = k;
+            }
+        }
+        return span[at] ?? entry;
     });
     // Its name is the heading that says how to take it ("Becoming a <Name>")
     // within its section; else its section's title.
@@ -381,7 +473,7 @@ export function readAlternativeCareers(
             );
         }
     }
-    return found.map(({ entry, host, rank }, k) => {
+    return found.flatMap(({ entry, host, rank }, k): AlternativeCareer[] => {
         const anchor = anchors[k] ?? entry;
         // Its tables are those nearer its fields than any other path's, by
         // page (a tie goes to the path printed before the table), within a few pages.
@@ -394,7 +486,8 @@ export function readAlternativeCareers(
             ...between.flatMap((e) => rankLines(`${e.heading.text} ${e.body}`)),
         ].filter((r, i, all) => all.findIndex((o) => o.rank === r.rank) === i);
         // The rank it opens at: printed, else the first of its titled ranks.
-        const printedRank = RANK_LABEL.test(rank[0]) ? /\d+/u.exec(rank[1])?.[0] : undefined;
+        const printedRank =
+            RANK_LABEL.test(rank[0]) || REQUIRED_RANK.test(rank[1]) ? /\d+/u.exec(rank[1])?.[0] : undefined;
         // A rank printed below the first ("Rank 0 or higher": from the start of
         // the advance scheme) is the schema's first rank, its numbering's floor.
         const fromRank = Math.max(FIRST_RANK, Number(printedRank ?? printedRanks[0]?.rank ?? FIRST_RANK));
@@ -437,7 +530,7 @@ export function readAlternativeCareers(
             .filter(([label]) => REQUIREMENT_LABEL.test(label) && label !== host[0])
             .map(([, v]) => v)
             .join(" ");
-        return {
+        const record: AlternativeCareer = {
             name: nameOf(naming.heading.text),
             pageIndex: naming.heading.pageIndex,
             description: [naming.body, entry.body]
@@ -453,8 +546,66 @@ export function readAlternativeCareers(
                     hostNames: any === null ? careerNames(hostText) : ["*"],
                     excludedHostNames: except === undefined ? [] : careerNames(except),
                     fromRank,
+                    // A path printing ranks of its own replaces the career from
+                    // the rank it is taken at; else it stands for that one rank.
+                    span: printedRanks.length > 1 ? "career" : "rank",
                     requirements: requirementsOf(others),
                     requirementsText,
+                },
+            },
+        };
+        return splitByCareer(record, rank[1]);
+    });
+}
+
+function isJsonObject(v: JsonValue | undefined): v is JsonObject {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** One career group's opening rank in a rank line set per career ("Cleric—Rank 2 or higher; All others—Rank 4 …"). */
+const CAREER_RANK = /^\s*(?<who>[^—–;:]+?)\s*[—–-]\s*rank\s+(?<rank>\d{1,2})\b/iu;
+
+/** The group a rank line gives to every career it does not name ("All others"). */
+const THE_REST = /^\s*(?:all\s+)?others?\b|^\s*any\s+other\b/iu;
+
+/**
+ * A path whose rank line opens at a different rank for different careers is
+ * one path per group: the named careers' at their rank (named for them), and
+ * the rest's at theirs, under the path's own name.
+ */
+export function splitByCareer(record: AlternativeCareer, rankText: string): AlternativeCareer[] {
+    const groups = rankText
+        // Groups part at a semicolon, or a colon where the text layer misread one.
+        .split(/\s*[;:]\s*/u)
+        .map((part) => CAREER_RANK.exec(part)?.groups)
+        .filter((g): g is Record<string, string> => g !== undefined);
+    const alt = record.careerAdvancement["alternativeTo"];
+    if (groups.length < 2 || !isJsonObject(alt)) {
+        return [record];
+    }
+    const hosts = (alt["hostNames"] as string[] | undefined) ?? [];
+    const excluded = (alt["excludedHostNames"] as string[] | undefined) ?? [];
+    const named = groups
+        .filter((g) => !THE_REST.test(g["who"] ?? ""))
+        .flatMap((g) => careerNames(g["who"] ?? ""));
+    return groups.map((g) => {
+        const rest = THE_REST.test(g["who"] ?? "");
+        const own = rest ? [] : careerNames(g["who"] ?? "");
+        const hostNames = rest
+            ? hosts.includes("*")
+                ? ["*"]
+                : hosts.filter((h) => !named.includes(h))
+            : own;
+        return {
+            ...record,
+            name: rest ? record.name : `${record.name} (${own.join(", ")})`,
+            careerAdvancement: {
+                ...record.careerAdvancement,
+                alternativeTo: {
+                    ...alt,
+                    hostNames,
+                    excludedHostNames: rest && hosts.includes("*") ? [...excluded, ...named] : excluded,
+                    fromRank: Math.max(FIRST_RANK, Number(g["rank"])),
                 },
             },
         };

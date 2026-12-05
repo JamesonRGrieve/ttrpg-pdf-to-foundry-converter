@@ -70,6 +70,14 @@ describe("ligatures set with a space", () => {
         ]);
     });
 
+    it("joins a document that splits a third of its pairs, typing the rest as two letters", () => {
+        const ir = withLigaturesJoined(irOf(["The fl ame and the fi re,", "a first find, a fine field."]));
+        expect(ir.runs.map((r) => r.text)).toEqual([
+            "The flame and the fire,",
+            "a first find, a fine field.",
+        ]);
+    });
+
     it("leaves a document that splits only a few, as a name ending on the pair", () => {
         const texts = ["Ralfi is here at first.", "The flame of the fire is fine."];
         expect(withLigaturesJoined(irOf(texts)).runs.map((r) => r.text)).toEqual(texts);

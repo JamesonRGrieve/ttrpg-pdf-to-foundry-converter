@@ -38,6 +38,9 @@ import {
     focusPowerTest,
     powerActivation,
     powerAttackProfile,
+    withoutAttackBox,
+    printedSpecials,
+    attackSpecial,
     powerSubtypes,
     powerProseDamage,
     targetType,
@@ -107,6 +110,7 @@ import {
     weaponProfileText,
     weaponsPartRules,
     vehicleParts,
+    listedWeapons,
     ownProfileText,
     isBlank,
     actionGroupsOf,
@@ -115,6 +119,8 @@ import {
     kindEntry,
     isComponent,
     characteristicClassItem,
+    tailItem,
+    describeVariantRows,
     kindNamed,
     applyGrenadeTypes,
     mergeInto,
@@ -137,6 +143,9 @@ import {
     type TableRecord,
     distinguishRepeats,
     withSubProfiles,
+    withoutUngradedCriticals,
+    gradesOf,
+    singularWord,
 } from "../../src/infer/pipeline.ts";
 import { mergeContinuationRows } from "../../src/infer/row-merge.ts";
 import { mapRow, type RowCells } from "../../src/infer/rows.ts";
@@ -148,6 +157,7 @@ import {
     type Line,
     packName,
     toHtml,
+    placeEffect,
 } from "../../src/infer/schema.ts";
 import { TARGETS } from "../../src/infer/targets.ts";
 import type { DetectedTable, TableRow } from "../../src/infer/types.ts";
@@ -421,6 +431,8 @@ describe("names", () => {
         expect(titleCase("WarD")).toBe("Ward");
         expect(cleanName("  QUIET TREAD† :")).toBe("Quiet Tread");
         expect(cleanName("Hood/ Cowl")).toBe("Hood/Cowl");
+        expect(cleanName("Lamp- Launcher")).toBe("Lamp-Launcher");
+        expect(cleanName("Wick- or Oil-Lamp")).toBe("Wick- or Oil-Lamp");
         expect(cleanName("Hard (-20)/ GM's call")).toBe("Hard (-20)/ GM's call");
     });
 
@@ -567,6 +579,55 @@ describe("row merging", () => {
             "Glimmer Device",
             "Wick Bomb",
             "Lamp Mine",
+        ]);
+    });
+
+    it("gives a name's first line to its record when a value wrapped across both begins beside it", () => {
+        // Twelve columns: the damage cell of the second record starts on its
+        // name's first line and goes on, in lower case, on its values' line.
+        const wide = (y: number, texts: string[]): Line => ({
+            y,
+            runs: texts.flatMap((t, i) => (t === "" ? [] : [{ ...irRun(t, 0, y), x: 100 * i }])),
+        });
+        const cells12 = {
+            cells: (row: Line): string[] => {
+                const out: string[] = Array.from({ length: 12 }, () => "");
+                for (const r of row.runs) {
+                    const col = Math.round(r.x / 100);
+                    out[col] = `${out[col]} ${r.text}`.trim();
+                }
+                return out;
+            },
+        };
+        const full = (name: string, dmg: string): string[] => [
+            name,
+            "Heavy",
+            "45m",
+            "S/-/-",
+            dmg,
+            "5",
+            "5",
+            "Full",
+            "Blast",
+            "40",
+            "40",
+            "-",
+        ];
+        const rows = [
+            wide(267.5, full("Ember", "2d10 E")),
+            wide(249.7, ["Glow"]),
+            wide(238.9, full("Wick", "Special")),
+            wide(228.1, ["Cannon"]),
+            wide(215.8, ["Lamp", "", "", "", "4d10+10 I"]),
+            wide(205, full("Glass", "per round")),
+            wide(194.2, ["Detonator"]),
+            wide(181.9, full("Dim Gun", "1d10 E")),
+        ];
+        expect(mergeContinuationRows(rows, cells12).map((r) => cells12.cells(r)[0])).toEqual([
+            "Ember",
+            "Glow Wick Cannon",
+            "Lamp Glass Detonator",
+            "Dim Gun",
         ]);
     });
 
@@ -750,6 +811,9 @@ describe("npc statblocks", () => {
 
     it("rejoins letter-split small-caps labels", () => {
         expect(rejoinSmallCaps("H ALF 3 C HARGE 9")).toBe("HALF 3 CHARGE 9");
+        // A capital before a profile label of its own ends a word or stands apart.
+        expect(rejoinSmallCaps("SW o r D CLASS MELEE")).toBe("SW o r D CLASS MELEE");
+        expect(rejoinSmallCaps("A RNG 30M")).toBe("A RNG 30M");
     });
 
     it("splits labelled fields", () => {
@@ -761,6 +825,11 @@ describe("npc statblocks", () => {
         // A label printed twice running: the field is what follows the second.
         expect(splitFields("Talents: Talents: Keen Eye, Steady Hand")).toEqual({
             talents: "Keen Eye, Steady Hand",
+        });
+        // Equipment is gear; implants are cybernetics.
+        expect(splitFields("Implants: Lamp Eye Equipment: Wick, oil flask")).toEqual({
+            cybernetics: "Lamp Eye",
+            gear: "Wick, oil flask",
         });
     });
 
@@ -792,6 +861,26 @@ describe("npc statblocks", () => {
         expect(npc.system["wounds"]).toEqual({ max: 9, value: 9, critical: 0 });
         expect(npc.system["threatLevel"]).toBe(7);
         expect(npc.system["movement"]).toEqual({ half: 5, full: 10, charge: 15, run: 30 });
+    });
+
+    it("lists implants as cybernetics and keeps a footnote out of the field above it", () => {
+        const text = "Wounds: 8 Implants: Lamp Eye. Gear: Wick, oil flask. * The keeper is half asleep.";
+        const npc = parseNpc({
+            pageIndex: 0,
+            name: "LAMP KEEPER",
+            caption: null,
+            bannerNumber: null,
+            labels: ["ws", "bs", "s", "t", "ag", "int", "per", "wp", "fel"],
+            values: [30, 30, 30, 30, 30, 30, 30, 30, 30],
+            associatedText: [text],
+            blocks: [{ label: null, text, pageIndex: 0 }],
+        });
+        expect(npc.items.map((i) => [i.type, i.name])).toEqual([
+            ["gear", "Wick"],
+            ["gear", "oil flask"],
+            ["cybernetic", "Lamp Eye"],
+        ]);
+        expect(npc.unparsed).toEqual(["note: * The keeper is half asleep"]);
     });
 
     it("reads armour lines into hit locations", () => {
@@ -951,6 +1040,13 @@ describe("npc statblocks", () => {
         expect(headingOverCaption(entries, "Beast Profile", 8, 0)).toBeNull();
     });
 
+    it("lists a statblock's psychic powers as bare powers, a bracketed note no part of the name", () => {
+        expect(listedItems("Glow, Dim Ward (see sidebar on page 9)", "psychicPower")).toEqual([
+            { name: "Glow", type: "psychicPower" },
+            { name: "Dim Ward", type: "psychicPower" },
+        ]);
+    });
+
     it("lists a statblock's talents, traits, weapons and gear as bare items", () => {
         expect(listedItems("Keen Eye, Hatred (Moths, Gnats), None.", "talent")).toEqual([
             { name: "Keen Eye", type: "talent" },
@@ -976,6 +1072,37 @@ describe("npc statblocks", () => {
             { name: "Wick Sense", type: "trait", system: { level: 4 } },
             { name: "Dread", type: "trait", system: { level: 3 } },
         ]);
+    });
+
+    it("reads a profile's printed specials as nested attack specials, leaving notes out", () => {
+        const specials = printedSpecials("BLINDING (2), SNARE (PR/2), RAZOR-SHARP, \u2020PEN=CURRENT RADIUS");
+        expect(specials.map((q) => q.printed)).toEqual(["BLINDING (2)", "SNARE (PR/2)", "RAZOR-SHARP"]);
+        expect(
+            specials.map((q) => attackSpecial("Wick Glare", q)).map((n) => [n["name"], n["system"]]),
+        ).toEqual([
+            ["Blinding", { enabled: true, hasLevel: true, level: 2 }],
+            ["Snare", { enabled: true, hasLevel: true, level: 0 }],
+            ["Razor-Sharp", { enabled: true, hasLevel: false, level: 0 }],
+        ]);
+    });
+
+    it("resolves a listed item to the defined item its name closes on", () => {
+        const doc = (name: string): Entity => ({
+            blockId: name,
+            documentType: "Item",
+            group: "g",
+            pack: "p",
+            ordinal: 0,
+            fields: { name, type: "armour", system: {} },
+            images: {},
+            provenance: { pageIndex: 0, y: 0 },
+        });
+        const items = [doc("Wick Vest"), doc("Light Lamp Plate"), doc("Plate")];
+        expect(tailItem("Ornate wick vest", items)?.fields["name"]).toBe("Wick Vest");
+        expect(tailItem("Light lamp plate armour", items)?.fields["name"]).toBe("Light Lamp Plate");
+        // One word names too little to be the item.
+        expect(tailItem("Rusted plate", items)).toBeUndefined();
+        expect(tailItem("Wick Vest", items)).toBeUndefined();
     });
 
     it("resolves a trait named for one characteristic to the document's trait for any", () => {
@@ -1085,6 +1212,12 @@ describe("npc statblocks", () => {
             reading("table:ammunition", "Lamp Oil"),
         ]);
         expect(two.map((e) => e.fields["name"]).at(-1)).toBe("Lamp Oil");
+        // A row setting its qualifier after the name the heading sets it before.
+        const turned = withShortenedRowsJoined([
+            reading("entry:ammunition", "Refined Lamp Oil"),
+            reading("table:ammunition", "Lamp Oil (Refined)"),
+        ]);
+        expect(turned.map((e) => e.fields["name"])).toEqual(["Refined Lamp Oil", "Refined Lamp Oil"]);
     });
 
     it("embeds a statblock's items as copies of the document's own, else bare", () => {
@@ -1192,6 +1325,50 @@ describe("npc statblocks", () => {
             blocks: [],
         });
         expect(npc.system["fate"]).toEqual({ value: 3, max: 3 });
+    });
+
+    it("ends a statblock list where its footnote begins, and leaves note marks out of names", () => {
+        expect(
+            listedItems(
+                "3 wick clips, Lantern Plate\u2020\u2020 \u2020 Due to the plate, foes gain no bonus.",
+                "gear",
+            ),
+        ).toEqual([
+            { name: "wick clips", type: "gear", system: { quantity: 3 } },
+            { name: "Lantern Plate", type: "gear" },
+        ]);
+    });
+
+    it("keeps an entry a note mark opens after the list's comma", () => {
+        expect(
+            listedItems("Crawler, \u2020\u2020Burrowing Rule, Wick Sense.", "trait").map((i) => i.name),
+        ).toEqual(["Crawler", "Burrowing Rule", "Wick Sense"]);
+    });
+
+    it("reads a note mark the text layer sets inside a name as no footnote", () => {
+        expect(
+            listedItems("Strange \u2020\u2020 Wick, best \u2020 quality lamp, Oil Sense.", "trait").map(
+                (i) => i.name,
+            ),
+        ).toEqual(["Strange Wick", "best quality lamp", "Oil Sense"]);
+    });
+
+    it("takes a psy rating given only as the psyker trait's, and embeds the listed powers", () => {
+        const npc = parseNpc({
+            pageIndex: 0,
+            name: "LAMP SEER",
+            caption: null,
+            bannerNumber: 14,
+            labels: [],
+            values: [],
+            associatedText: ["Traits: Psyker (PR 3)", "Psychic Powers: Glow, Dim Ward"],
+            blocks: [],
+        });
+        expect(npc.system["psy"]).toEqual({ rating: 3 });
+        expect(npc.items.filter((i) => i.type === "psychicPower").map((i) => i.name)).toEqual([
+            "Glow",
+            "Dim Ward",
+        ]);
     });
 
     it("reads the panel threat, not a rule note labelled with it", () => {
@@ -1405,6 +1582,42 @@ describe("npc statblocks", () => {
         const panel = new Set(found?.panelRuns?.map((r) => r.text));
         expect(panel.has("and more awareness")).toBe(true);
         expect(panel.has("and a keener eye")).toBe(false);
+    });
+
+    it("reads a letter-spaced weapon name as its words and leaves a superscript note out of a value", () => {
+        const at = (text: string, x: number, y: number, size: number, bold = true): IRTextRun => ({
+            ...irRun(text, 0, y),
+            x,
+            width: (size / 2) * text.length,
+            size,
+            weight: bold ? "bold" : "normal",
+            column: 0,
+        });
+        const grid = [
+            [31, 42, 27],
+            [35, 30, 18],
+            [33, 29, 12],
+        ].flatMap((row, r) => row.map((v, c) => at(String(v), 60 + 30 * c, 300 - 25 * r, 13)));
+        const ir = irOf(
+            [0],
+            [
+                ...grid,
+                at("LAMP", 60, 340, 13),
+                at("WARDEN", 100, 340, 13),
+                at("W", 60, 220, 13),
+                at("i c k", 67, 220, 9),
+                at("S t a f f", 100, 220, 9),
+                at("CLASS", 160, 220, 6.25),
+                at("MELEE", 182, 220, 6.25, false),
+                at("DMG", 60, 205, 9),
+                at("1D10+4", 80, 205, 9, false),
+                at("1+SB", 107, 208, 5.25, false),
+                at("(I)", 125, 205, 9, false),
+            ],
+        );
+        const [found] = detectNumericGrids(ir);
+        expect(found?.associatedText).toContain("Wick Staff CLASS MELEE");
+        expect(found?.associatedText).toContain("DMG 1D10+4 (I)");
     });
 
     it("gives a label whose column was mistaken to the statblock it sits under", () => {
@@ -2384,6 +2597,36 @@ describe("entry typing", () => {
         expect(glare.system["isAttack"]).toBe(true);
     });
 
+    it("leaves a power's profile box out of its text, and reads the box's specials as its qualities", () => {
+        const body = [
+            "A wave of light sears the eyes. Wi CK G lare LAMP BOLT",
+            "RNG 10M X PR DMG 1D10+2 (E) PEN 0",
+        ].join("\n\n");
+        expect(withoutAttackBox(body, "Wick Glare")).toBe("A wave of light sears the eyes.");
+        // The power's name in its prose, words before the paragraph's end, stays.
+        expect(
+            withoutAttackBox(
+                "Wick Glare lights the hall and all who stand in it.\n\nDMG 1D5 (E) PEN 0",
+                "Wick Glare",
+            ),
+        ).toBe("Wick Glare lights the hall and all who stand in it.");
+        expect(withoutAttackBox("No profile here.", "Wick Glare")).toBe("No profile here.");
+        const glare = entryItem(
+            entry(
+                "WICK GLARE",
+                [
+                    ["Focus Power", "Willpower"],
+                    ["Special", "Blinding (2), Flame"],
+                ],
+                ["Psychic Powers", "Lampcraft"],
+                body,
+            ),
+            "psychicPower",
+        );
+        expect(glare.system["special"]).toEqual(["blinding-2", "flame"]);
+        expect(JSON.stringify(glare.system)).not.toContain("RNG");
+    });
+
     it("reads a power whose text deals rolled damage as an attack, without a damage profile", () => {
         const flare = entryItem(
             entry(
@@ -2823,6 +3066,11 @@ describe("entry typing", () => {
         // A word a text layer ran on to one in capitals.
         expect(typeNamedBy("ODDAmmo")).toBe("ammunition");
         expect(typeNamedBy("Lampmutations")).toBeNull();
+        expect(typeNamedBy("Implants and Augmetics")).toBe("cybernetic");
+        expect(typeNamedBy("Bionics and Implant Systems")).toBe("cybernetic");
+        expect(typeNamedBy("Table 9-2: Implants & Bionic Components")).toBe("cybernetic");
+        expect(typeNamedBy("Lamp Implants")).toBeNull();
+        expect(typeNamedBy("Trait: Wick Implants")).toBe("trait");
     });
 
     it("builds a talent's tier, aptitudes and prerequisites", () => {
@@ -3012,6 +3260,37 @@ describe("table continuations", () => {
             [41, "Glow Rites"],
             [41, "Hush"],
         ]);
+    });
+
+    it("ends a table at a heading set apart with prose beneath it", () => {
+        const at = (text: string, x: number, y: number, width = 20): IRTextRun => ({
+            ...irRun(text, 0, y),
+            x,
+            width,
+        });
+        const record = (y: number) => ({ y, runs: [at("Dim", 0, y), at("01-10", 200, y)] });
+        const heading = { y: 430, runs: [at("GLOW", 0, 430), at("FIELD", 40, 430)] };
+        const prose = (y: number) => ({
+            y,
+            runs: [at("Glow fields are small enough to hang on a lamp-post or a gate.", 0, y, 260)],
+        });
+        expect(
+            tableBody([record(500), record(488), record(476), heading, prose(416), prose(404)], [0, 200]),
+        ).toHaveLength(3);
+    });
+
+    it("ends a table of two columns at a line of prose run across them", () => {
+        const at = (text: string, x: number, y: number, width = 20): IRTextRun => ({
+            ...irRun(text, 0, y),
+            x,
+            width,
+        });
+        const record = (y: number) => ({ y, runs: [at("+10", 0, y), at("A lit lamp.", 100, y)] });
+        const prose = (y: number) => ({
+            y,
+            runs: [at("Trimming every wick on a guttering lamp takes a single test", 20, y, 260)],
+        });
+        expect(tableBody([record(500), record(490), record(480), prose(460)], [0, 100])).toHaveLength(3);
     });
 
     it("reads on past a section row set apart when records resume after it", () => {
@@ -3465,6 +3744,48 @@ describe("entry detection", () => {
     });
     const body = "Lorem glow text that fills the body style with plenty of characters.";
 
+    it("reads headings over tables as headings with text, not a contents list closing the section after", () => {
+        const tableRun = (y: number): IRTextRun => run(`${y}`, y, "b", 10);
+        const tables = [600, 520, 440, 360].map(tableRun);
+        const ir = irOf(
+            [0],
+            [
+                run("LAMP TABLES", 680, "h", 14),
+                run("DIM TABLE", 620, "h", 14),
+                tables[0] as IRTextRun,
+                run("DULL TABLE", 540, "h", 14),
+                tables[1] as IRTextRun,
+                run("FAINT TABLE", 460, "h", 14),
+                tables[2] as IRTextRun,
+                run("PALE TABLE", 380, "h", 14),
+                tables[3] as IRTextRun,
+                run("WICK CONDITIONS", 300, "h", 14),
+                run(body, 280, "b", 10),
+                run("SOOTED", 240, "s", 11),
+                run(body, 220, "b", 10),
+            ],
+        );
+        const sooted = detectEntries(ir, new Set(tables)).find((e) => e.heading.text === "SOOTED");
+        expect(sooted?.sections).toContain("WICK CONDITIONS");
+    });
+
+    it("leaves the page's folio out of an entry, its digits spaced apart or not", () => {
+        const ir = irOf(
+            [0],
+            [
+                run("SAMPLE FEVERS", 760, "h", 14),
+                run(body, 740, "b", 10),
+                run(body, 728, "b", 10),
+                run("2 13", 12, "b", 9),
+            ],
+        );
+        const [fevers] = detectEntries(ir, new Set(), () => "213");
+        expect(fevers?.body).not.toContain("13");
+        // Another number in the margin is no folio of this page.
+        const [kept] = detectEntries(ir, new Set(), () => "214");
+        expect(kept?.body).toContain("2 13");
+    });
+
     it("reads a capitals heading set in another weight of a family that sets headings", () => {
         const bold = (text: string, y: number, font: string, size: number): IRTextRun => ({
             ...run(text, y, font, size),
@@ -3508,6 +3829,30 @@ describe("entry detection", () => {
             });
         expect(keyed("rt")).toEqual([["rt", ["rt"], ["rt"]]]);
         expect(keyed("dh2")).toEqual([["dh2", ["dh2"], ["dh2"]]]);
+    });
+
+    it("makes no document of a legal notice set as an entry", () => {
+        const ir = irOf(
+            [0],
+            [
+                run("TRAITS", 700, "h", 14),
+                run(body, 680, "b", 10),
+                run("GLOW SIGHT", 660, "h", 12),
+                run(body, 640, "b", 10),
+                run("WICK COMPANY", 620, "h", 12),
+                run(
+                    "Lamp Lore © Wick Co. Limited 2020. All marks are property of their owners.",
+                    600,
+                    "b",
+                    10,
+                ),
+            ],
+        );
+        const names = infer(ir, createLogger("error"), TARGETS.dh2).graph.entities.map((e) =>
+            String(e.fields["name"]),
+        );
+        expect(names).toHaveLength(1);
+        expect(names.join(" ")).not.toMatch(/wick/iu);
     });
 
     it("joins a special ability's lead-in line, set in its face, to the heading", () => {
@@ -3986,6 +4331,23 @@ describe("entry detection", () => {
             "the wick is trimmed short so that it smoulders without any flame at all.",
         );
         expect(ward?.body).not.toContain("lamps are lit");
+    });
+
+    it("runs a field on past a line of the column set beside it", () => {
+        const ir = irOf(
+            [0],
+            [
+                run("WICK CIRCLE", 720, "h", 14),
+                ...Array.from({ length: 20 }, (_, i) => run(body, 700 - 12 * i, "b", 10)),
+                { ...run("Required Career:", 450, "b", 10), weight: "bold" },
+                { ...run("Lamplighter, Oil Seller,", 450, "b", 10), x: 145 },
+                { ...run("the lamps were all lit that night and", 445, "b", 10), x: 300 },
+                run("Sweep", 438, "b", 10),
+            ],
+        );
+        const entry = detectEntries(ir, new Set()).find((e) => e.heading.text === "WICK CIRCLE");
+        expect(entry?.fields).toEqual([["Required Career", "Lamplighter, Oil Seller, Sweep"]]);
+        expect(entry?.body).toContain("the lamps were all lit that night and");
     });
 
     it("ends a block of values set apart in their own column at the line back at the margin", () => {
@@ -4897,6 +5259,25 @@ describe("statblock prose", () => {
         expect(ownProfileText(entries[3] ?? own)).toBeNull();
     });
 
+    it("reads a craft's weapons from the paragraphs under a weapons label with nothing beside it", () => {
+        const entry = (body: string, fields: [string, string][]): Entry => ({
+            heading: { text: "Lamp Crawler Profile", size: 9, style: "craft", pageIndex: 0 },
+            sections: [],
+            fields,
+            body,
+        });
+        const listing = entry(
+            "*Uses Driver Stats\n\nIts left arm is fitted with a wick maul (Melee, 2d10+5 I, Pen 2, Unwieldy).\n\nA plain sentence.",
+            [["Weapons", ""]],
+        );
+        expect(listedWeapons([listing])).toBe(
+            "Its left arm is fitted with a wick maul (Melee, 2d10+5 I, Pen 2, Unwieldy).",
+        );
+        // A weapons label with a value of its own, or none at all, heads nothing.
+        expect(listedWeapons([entry(listing.body, [["Weapons", "Glow Gun"]])])).toBeNull();
+        expect(listedWeapons([entry(listing.body, [])])).toBeNull();
+    });
+
     it("knows a heading listing several creatures names none of them more fully", () => {
         expect(listsCaption("LAMP ENGINE AND WICK PARASITE ENGINE", "Lamp Engine (Elite)")).toBe(true);
         expect(listsCaption("Mire Dok & Reedbork", "Mire Dok")).toBe(true);
@@ -4920,8 +5301,91 @@ describe("schema", () => {
         const system = doc["system"] as Record<string, unknown>;
         expect(system["cost"]).toEqual(costShape());
         expect(system["source"]).toEqual({ dh2: { provenance: "raw", book: "b", page: "3" } });
-        expect(system["state"]).toEqual({ equipped: false, stowed: false, container: "" });
+        expect(system["state"]).toEqual({ equipped: false, inBackpack: false, container: "" });
         expect(system["gameSystems"]).toEqual(["dh2"]);
+    });
+
+    it("reads a critical table's graded ranges, and rows run together", () => {
+        expect(gradesOf("4")).toEqual([[4, 4]]);
+        expect(gradesOf("6+")).toEqual([[6, 6]]);
+        expect(gradesOf("1\u20133 4-5")).toEqual([
+            [1, 3],
+            [4, 5],
+        ]);
+        expect(gradesOf("Roll")).toBeNull();
+        expect(gradesOf("1-60")).toBeNull();
+    });
+
+    it("names a plural noun in the singular", () => {
+        expect(singularWord("Torpedoes")).toBe("Torpedo");
+        expect(singularWord("Batteries")).toBe("Battery");
+        expect(singularWord("Lances")).toBe("Lance");
+        expect(singularWord("Glass")).toBe("Glass");
+    });
+
+    it("drops a critical injury with no graded effects", () => {
+        const critical = (system: Record<string, unknown>) =>
+            ({
+                blockId: "entry:p1",
+                documentType: "Item",
+                group: "g",
+                pack: "p",
+                ordinal: 0,
+                fields: { name: "Wick Burn", type: "criticalInjury", system },
+                images: {},
+                provenance: { pageIndex: 0, y: 0 },
+            }) as never;
+        const kept = withoutUngradedCriticals([
+            critical({ effects: { "1": { text: "Singed." } } }),
+            critical({ effect: { dh2: "<p>An example.</p>" } }),
+        ]);
+        expect(kept).toHaveLength(1);
+    });
+
+    it("gives an equip state only to what the system equips", () => {
+        const state = (type: "ammunition" | "weaponModification" | "weapon"): unknown =>
+            (
+                buildItem({
+                    type,
+                    name: "Wick",
+                    line: DEFAULT_LINE,
+                    book: "b",
+                    page: "3",
+                    description: "",
+                    system: {},
+                })["system"] as Record<string, unknown>
+            )["state"];
+        expect(state("ammunition")).toBeUndefined();
+        expect(state("weaponModification")).toBeUndefined();
+        expect(state("weapon")).toBeDefined();
+    });
+
+    it("keeps an effect in the field its type's schema holds it in", () => {
+        const ability: Record<string, unknown> = { effect: { dh2: "<p>Glows.</p>" } };
+        placeEffect(ability as never, "specialAbility");
+        expect(ability).toEqual({ benefit: { dh2: "<p>Glows.</p>" } });
+        const trait: Record<string, unknown> = {
+            effect: { dh2: "<p>Cannot move.</p>" },
+            description: { dh2: { value: "<p>Rolls on wicks.</p>", chat: "", summary: "" } },
+        };
+        placeEffect(trait as never, "vehicleTrait");
+        expect(trait).toEqual({
+            description: {
+                dh2: { value: "<p>Rolls on wicks.</p><p>Cannot move.</p>", chat: "", summary: "" },
+            },
+        });
+        const same: Record<string, unknown> = {
+            effect: { dh2: "<p>Cannot move.</p>" },
+            description: { dh2: { value: "<p>Cannot move.</p>", chat: "", summary: "" } },
+        };
+        placeEffect(same as never, "vehicleTrait");
+        expect(same["effect"]).toBeUndefined();
+        expect((same["description"] as Record<string, Record<string, string>>)["dh2"]?.["value"]).toBe(
+            "<p>Cannot move.</p>",
+        );
+        const power: Record<string, unknown> = { effect: { dh2: "<p>Burns.</p>" } };
+        placeEffect(power as never, "psychicPower");
+        expect(power).toEqual({ effect: { dh2: "<p>Burns.</p>" } });
     });
 
     it("sets a printed price as the target line's own acquisition currency", () => {
@@ -4979,6 +5443,61 @@ describe("schema", () => {
         expect(damage("-")).toEqual({ formula: "", none: true, type: "impact", bonus: 0, penetration: 0 });
         expect(damage("—")).toMatchObject({ formula: "", none: true });
         expect(damage("1d10")).toEqual({ formula: "1d10", type: "impact", bonus: 0, penetration: 0 });
+    });
+
+    it("describes a table's printed variants with the entry of their bare name", () => {
+        const item = (name: string, blockId: string, pageIndex: number, description: string): Entity => ({
+            blockId,
+            documentType: "Item",
+            group: "dh2",
+            pack: "p",
+            ordinal: 0,
+            fields: {
+                name,
+                type: "forceField",
+                system: { description: { dh2: { value: description, chat: "", summary: "" } } },
+            },
+            images: {},
+            provenance: { pageIndex, y: 0 },
+        });
+        const entry = item("Glow Field", "entry:forceField", 10, "<p>A lamp's halo.</p>");
+        const small = item("Glow Field (Small)", "table:forceField", 10, "");
+        const large = item("Glow Field (Large)", "table:forceField", 11, "");
+        const far = item("Glow Field (Far)", "table:forceField", 30, "");
+        const kept = describeVariantRows([entry, small, large, far]);
+        expect(kept.map((e) => e.fields["name"])).toEqual([
+            "Glow Field (Small)",
+            "Glow Field (Large)",
+            "Glow Field (Far)",
+        ]);
+        const value = (e: Entity): unknown =>
+            ((e.fields["system"] as JsonObject)["description"] as Record<string, Record<string, unknown>>)[
+                "dh2"
+            ]?.["value"];
+        expect(value(small)).toBe("<p>A lamp's halo.</p>");
+        expect(value(large)).toBe("<p>A lamp's halo.</p>");
+        expect(value(far)).toBe("");
+        // An entry no variant row stands beside is a document of its own.
+        expect(describeVariantRows([entry, far])).toHaveLength(2);
+        // An entry holding its own row's values is an item beside its variant.
+        const priced = item("Glow Field", "entry:forceField", 10, "<p>A lamp's halo.</p>");
+        (priced.fields["system"] as JsonObject)["availability"] = "common";
+        expect(
+            describeVariantRows([priced, item("Glow Field (Small)", "table:forceField", 10, "")]),
+        ).toHaveLength(2);
+    });
+
+    it("reads a damage cell with no figure to roll as no damage", () => {
+        const formula = (damage: string): unknown =>
+            (
+                mapRow("weapon", { name: "Glim Bomb", class: "Thrown", damage, penetration: "0" }).system[
+                    "damage"
+                ] as Record<string, unknown>
+            )["formula"];
+        expect(formula("Special")).toBe("-");
+        expect(formula("\u2020")).toBe("-");
+        expect(formula("SB")).toBe("");
+        expect(formula("1d10+2 I")).toBe("1d10");
     });
 
     it("gives XP-cost and affliction items no acquisition cost", () => {

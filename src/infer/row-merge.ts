@@ -213,11 +213,21 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
         // (a record or a section row), is that record's first line: its
         // values sit beside its last line. That record may leave cells empty
         // (values given in a note), so it need only be no fragment itself.
+        // A single-cell line is a name alone; a fragment of more cells must
+        // have every value it carries begun here and finished below.
         const next = rows[i + 1];
         const gapBelow = gaps[i];
+        // Its values may begin beside it, each going on, in lower case, in
+        // the same column of the record's line ("4d10+10 I" over "per round").
+        const nextCells = next === undefined ? [] : shape.cells(next);
+        const onlyBegunValues = line.every(
+            (cell, col) =>
+                col === 0 || cell.trim().length === 0 || /^\p{Ll}/u.test((nextCells[col] ?? "").trim()),
+        );
         if (
             gap !== undefined &&
-            filled(line) === 1 &&
+            onlyBegunValues &&
+            (filled(line) === 1 || filled(line) * FRAGMENT_DIVISOR <= typicalFill) &&
             (line[0] ?? "").trim().length > 0 &&
             next !== undefined &&
             gapBelow !== undefined &&

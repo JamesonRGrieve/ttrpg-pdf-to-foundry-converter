@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Entity, JsonObject, JsonValue } from "../types/entity.ts";
+import { id16 } from "../util/hash.ts";
 import { type Entry, PARAGRAPH_BREAK } from "./detect-entries.ts";
 import { identifierFromName } from "./identifiers.ts";
 import { caseLost, cleanName } from "./names.ts";
@@ -8,6 +9,7 @@ import {
     parseAvailability,
     parseAvailabilityByPlace,
     parseGearCategory,
+    parseQualities,
     parseWeight,
 } from "./notation.ts";
 import { toHtml, type ItemType } from "./schema.ts";
@@ -65,6 +67,13 @@ const SECTION_TYPES: readonly [RegExp, ItemType][] = [
     [/\bdiseases\b/iu, "condition"],
     [/\bcriticals?\b/iu, "criticalInjury"],
     [/\bcybernetics?\b/iu, "cybernetic"],
+    // The same kind under other words, as a heading made only of such words
+    // ("Implants and Augmetics", "Bionics and Implant Systems"); an entry's
+    // own name ("Cerebral Implants") names no section.
+    [
+        /^\s*(?:table\s+[\d.-]+\s*:\s*)?(?:bionics|augmetics|implants?)(?:\s+(?:systems|components))?(?:\s*(?:and|&)\s*(?:bionics?|augmetics|implants?|cybernetics?)(?:\s+(?:systems|components))?)*\s*$/iu,
+        "cybernetic",
+    ],
     [/\bforce fields?\b/iu, "forceField"],
     [/\bammunition\b|\bammo\b/iu, "ammunition"],
     [/\bweapons? (?:modifications?|upgrades?|customi[sz]ations?)\b/iu, "weaponModification"],
@@ -762,6 +771,86 @@ export function withDisciplines(entries: readonly Entry[]): Entry[] {
     });
 }
 
+/** A printed special: a quality's name, its rating in brackets where it has one ("Blast (2)", "Snare (PR/2)"). */
+const PRINTED_SPECIAL = /^(?<name>\p{L}[\p{L}'\s-]*?)\s*(?:[([]\s*(?<rating>[^)\]]+?)\s*[)\]])?$/u;
+
+/** A profile's printed specials, each a quality as printed; a note set among them ("†Pen = …") is none. */
+export function printedSpecials(text: string): { printed: string; name: string; rating: string | null }[] {
+    return text
+        .split(/,(?![^([]*[)\]])/u)
+        .map((q) => q.trim())
+        .flatMap((printed) => {
+            const m = PRINTED_SPECIAL.exec(printed)?.groups;
+            return m?.["name"] === undefined
+                ? []
+                : [{ printed, name: m["name"], rating: m["rating"] ?? null }];
+        });
+}
+
+/**
+ * A printed special as the attack special nested in its Item: the quality's
+ * name, enabled, levelled where it is rated, at its rating where that is a
+ * number (a rating given by the user's own, "(PR)", is read at use).
+ */
+export function attackSpecial(owner: string, special: { name: string; rating: string | null }): JsonObject {
+    const name = special.name
+        .toLowerCase()
+        .replace(/(^|[\s-])(\p{L})/gu, (_s, sep: string, c: string) => `${sep}${c.toUpperCase()}`);
+    const level = special.rating !== null && /^\d+$/u.test(special.rating) ? Number(special.rating) : 0;
+    return {
+        _id: id16(`${owner}\x00${special.name}`),
+        name,
+        type: "attackSpecial",
+        system: { enabled: true, hasLevel: special.rating !== null, level },
+    };
+}
+
+/** A power's attack-profile line: its damage and penetration set as a weapon's. */
+const ATTACK_PROFILE = /\bDMG\b.*\bPEN\b/iu;
+/** Most words a profile box's tag (the attack's kind) runs to after its title. */
+const BOX_TAG_WORDS = 3;
+
+/**
+ * A power's text without the box its attack profile is printed in: the
+ * profile's paragraph, and the box's title (the power's own name, set again)
+ * with the tag after it where they close the paragraph before. The text is
+ * unchanged where it prints no profile.
+ */
+export function withoutAttackBox(body: string, name: string): string {
+    const paragraphs = body.split(/\n{2,}/u);
+    const at = paragraphs.findIndex((p) => ATTACK_PROFILE.test(p));
+    if (at < 0) {
+        return body;
+    }
+    const letters = (t: string): string => t.toLowerCase().replace(/[^\p{L}]+/gu, "");
+    const key = letters(name);
+    const before = paragraphs[at - 1];
+    let kept = paragraphs.filter((_p, i) => i !== at);
+    if (before !== undefined && key.length > 0) {
+        const words = before.split(/\s+/u);
+        // The box's title is the last place the words from which spell the
+        // power's name, its glyphs spaced or cased as the box sets them.
+        for (let i = words.length - 1; i >= 0; i--) {
+            let spelled = "";
+            let end = i;
+            while (end < words.length && spelled.length < key.length) {
+                spelled += letters(words[end] ?? "");
+                end++;
+            }
+            if (spelled === key || (spelled.startsWith(key) && end === i + 1)) {
+                if (words.length - end <= BOX_TAG_WORDS) {
+                    const rest = words.slice(0, i).join(" ");
+                    kept = paragraphs
+                        .map((p, j) => (j === at - 1 ? rest : p))
+                        .filter((p, j) => j !== at && p.trim().length > 0);
+                }
+                break;
+            }
+        }
+    }
+    return kept.join(PARAGRAPH_BREAK);
+}
+
 /**
  * A power's printed attack profile, the weapon-style line a book sets in a
  * box with the power ("RNG 20M X PR  DMG 1D10+2+2XPR (E)  PEN 0"), as the
@@ -1070,6 +1159,8 @@ export interface EntryItem {
     description: string;
     system: JsonObject;
     variantized: Record<string, JsonValue>;
+    /** Entries nested in the Item, as its sheet lists them (a power's attack specials). */
+    nested: JsonObject[];
 }
 
 const splitList = (s: string): string[] =>
@@ -1364,9 +1455,10 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
               : headingName.slice(0, actionTag.index);
     const printedCharacteristic = fields.get(fieldKey(CHARACTERISTIC_FIELD))?.toLowerCase() ?? "";
     const characteristic = headed ?? CHARACTERISTICS[printedCharacteristic] ?? null;
-    const html = toHtml(entry.body);
+    const html = toHtml(type === "psychicPower" ? withoutAttackBox(entry.body, name) : entry.body);
     const system: JsonObject = {};
     const variantized: Record<string, JsonValue> = {};
+    let nested: JsonObject[] = [];
     const text = (key: string): string | undefined => fields.get(key);
 
     switch (type) {
@@ -1451,6 +1543,13 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
             if (attack !== null) {
                 system["damage"] = attack;
                 system["isAttack"] = true;
+                // The profile's specials are the attack's qualities, which its
+                // sheet lists as attack specials of their own.
+                const specials = printedSpecials(text("special") ?? "");
+                if (specials.length > 0) {
+                    system["special"] = parseQualities(specials.map((q) => q.printed).join(", "));
+                    nested = specials.map((q) => attackSpecial(name, q));
+                }
             } else if (DEALS_DAMAGE.test(entry.body) || entry.fields.some(([, v]) => DEALS_DAMAGE.test(v))) {
                 // A power whose text deals a rolled amount of damage is an attack.
                 system["isAttack"] = true;
@@ -1674,5 +1773,5 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
     // A "Description:" field opens the description (a medal's look).
     const printed = type === "medal" ? text("description") : undefined;
     const description = printed === undefined ? html : toHtml([printed, entry.body].join("\n\n"));
-    return { type, name: cleanName(name), description, system, variantized };
+    return { type, name: cleanName(name), description, system, variantized, nested };
 }

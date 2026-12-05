@@ -118,7 +118,12 @@ export function shipTableRoles(
     headers: readonly string[],
 ): (Role[] | null)[] {
     const flat = roles.flatMap((r) => r ?? []);
-    const shipTable = flat.includes("space") && flat.includes("shipPoints");
+    // A table printing a critical rating beside a damage is a ship weapon's too.
+    const shipTable =
+        (flat.includes("space") && flat.includes("shipPoints")) ||
+        (flat.includes("damage") &&
+            !flat.includes("penetration") &&
+            headers.some((h) => /^crit rating$/u.test(normalizeHeader(h))));
     return roles.map((r, i) => {
         const header = normalizeHeader(headers[i] ?? "");
         const whole = shipTable ? shipRole(header) : undefined;

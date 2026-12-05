@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { readAlternativeCareers } from "../../src/infer/alternative-careers.ts";
+import { readAlternativeCareers, splitByCareer } from "../../src/infer/alternative-careers.ts";
 import type { AdvancementTable } from "../../src/infer/career-advancement.ts";
 import type { Entry } from "../../src/infer/detect-entries.ts";
 import { TARGETS } from "../../src/infer/targets.ts";
@@ -138,5 +138,97 @@ describe("alternative careers", () => {
         expect(other["excludedHostNames"]).toEqual(["Lamplighter"]);
         const walkerRanks = walker?.careerAdvancement["ranks"] as { advances: unknown[] }[];
         expect(walkerRanks[0]?.advances).toHaveLength(1);
+    });
+
+    it("reads a path whose requirements open on a rank, naming no career, as open to every career", () => {
+        const entries = [
+            entry("LAMP CHAPTER", 9, 700, 30, [], "Lamps of every kind."),
+            entry("WICKL ane Lampwright", 10, 700, 30, [], "Wrights tend the wicks."),
+            entry("PREREQUISITES", 11, 500, 18, [
+                ["Requirements", "Rank 4 or more, Willpower 45+"],
+                ["Cost", "3000 xp"],
+            ]),
+        ];
+        const [wright] = readAlternativeCareers(
+            entries,
+            [advances(11, 600, ["Wick Lore"])],
+            career,
+            () => "skill",
+        );
+        expect(wright?.name).toBe("Wick Lane Lampwright");
+        const alt = (wright?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect(alt["hostNames"]).toEqual(["*"]);
+        expect(alt["fromRank"]).toBe(4);
+        expect(alt["requirements"]).toEqual([{ type: "characteristic", key: "willpower", value: 45 }]);
+        const replaced = readAlternativeCareers(
+            [
+                entry("Sister Lamp", 10, 700, 30),
+                entry("x", 11, 500, 18, [["Starting Rank", "Rank 1 (Replaces Rank 1 Lamplighter)"]]),
+            ],
+            [advances(11, 600, ["Wick Lore"])],
+            career,
+            () => "skill",
+        );
+        expect(replaced).toEqual([]);
+    });
+
+    it("reads a host career closing the prose, its label run together", () => {
+        const [keeper] = readAlternativeCareers(
+            [
+                entry("Wick Keeper", 9, 700, 30, [], "Keepers trim the wicks."),
+                entry(
+                    "BECOMING A WICK KEEPER",
+                    10,
+                    600,
+                    11,
+                    [["Alternate Rank", "Rank 3 or higher (1,000 xp)"]],
+                    "Few refuse the post, RequiredCareers: Lamplighter, or Oil Seller",
+                ),
+            ],
+            [advances(10, 300, ["Wick Lore"])],
+            career,
+            () => "skill",
+        );
+        const alt = (keeper?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect(alt["hostNames"]).toEqual(["Lamplighter", "Oil Seller"]);
+        expect(alt["fromRank"]).toBe(3);
+    });
+
+    it("splits a path whose rank line opens at a rank per career into one path per group", () => {
+        const record = {
+            name: "Wick Circle",
+            pageIndex: 0,
+            description: "",
+            tables: new Set<AdvancementTable>(),
+            careerAdvancement: {
+                ranks: [],
+                alternativeTo: {
+                    hosts: [],
+                    hostNames: ["Lamplighter", "Oil Seller", "Sweep"],
+                    excludedHostNames: [],
+                    fromRank: 2,
+                    span: "rank",
+                    requirements: [],
+                    requirementsText: "",
+                },
+            },
+        };
+        const split = splitByCareer(
+            record,
+            "Lamplighter\u2014Rank 2 or higher (500 xp); All others\u2014Rank 4 or higher",
+        );
+        expect(
+            split.map((r) => {
+                const alt = r.careerAdvancement["alternativeTo"] as Record<string, unknown>;
+                return [r.name, alt["hostNames"], alt["fromRank"]];
+            }),
+        ).toEqual([
+            ["Wick Circle (Lamplighter)", ["Lamplighter"], 2],
+            ["Wick Circle", ["Oil Seller", "Sweep"], 4],
+        ]);
+        expect(
+            splitByCareer(record, "Lamplighter-Rank 2 or higher(500 xp): All others-Rank 4 or higher"),
+        ).toHaveLength(2);
+        expect(splitByCareer(record, "Rank 3 or higher")).toEqual([record]);
     });
 });

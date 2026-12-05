@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { isVehicleLabel, isVehicleProfile, panelPairs, parseVehicle } from "../../src/infer/vehicle.ts";
+import {
+    isVehicleLabel,
+    isVehicleProfile,
+    panelPairs,
+    parseVehicle,
+    untransposed,
+} from "../../src/infer/vehicle.ts";
 
 const PROFILE = [
     "FRONT:12 SIDE: 9 REAR 7",
@@ -117,5 +123,30 @@ describe("vehicle profiles", () => {
             vehicleClass: "ground",
             locomotion: "tracked",
         });
+    });
+});
+
+describe("untransposed", () => {
+    it("mends a type word printed with two neighbouring letters swapped", () => {
+        expect(untransposed("Sapcecraft")).toBe("spacecraft");
+        expect(untransposed("Wlaker")).toBe("walker");
+        expect(untransposed("Lamplighter")).toBe("Lamplighter");
+        expect(untransposed("Tnak")).toBe("Tnak");
+    });
+});
+
+describe("panelPairs", () => {
+    it("closes a line with the number its text layer set in the next line's label", () => {
+        const pairs = panelPairs("Armour: Front 35, Side 35, Rear\n30 Carrying Capacity: Lamps");
+        expect(pairs.get("rear")).toBe("30");
+        expect(pairs.get("carrying capacity")).toBe("Lamps");
+    });
+
+    it("reads a facing run into its value, and one value for all facings", () => {
+        expect(panelPairs("Armour: Front 35, Side 35, Rear30 Carrying Capacity: Lamps").get("rear")).toBe(
+            "30",
+        );
+        const all = panelPairs("Armour: All 25Carrying Capacity: Wicks");
+        expect([all.get("front"), all.get("side"), all.get("rear")]).toEqual(["25", "25", "25"]);
     });
 });

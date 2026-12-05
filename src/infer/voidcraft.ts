@@ -47,11 +47,28 @@ const PROFILE_LABELS = ["speed", "manoeuvrability", "detection", "hull integrity
 const WEAPON_LOCATIONS = ["dorsal", "prow", "port", "starboard", "keel"] as const;
 
 /**
+ * A field value the text layer set after the next field's label, run into it
+ * ("Armour:2 20" for a value 2 then "Armour: 20"; "WeaponCapacity:2"): the
+ * value first, then that label, its words parted.
+ */
+export function valueBeforeLabel(value: string): string {
+    const m = /^(?<label>\p{Lu}\p{L}*(?:\s?\p{Lu}\p{L}*)*):(?<value>[+-]?\d+)(?=\s|$)/u.exec(value);
+    const label = m?.groups?.["label"]?.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
+    if (m === null || label === undefined || !SHIP_LABELS.some((l) => l === label.toLowerCase())) {
+        return value;
+    }
+    return `${m.groups?.["value"] ?? ""} ${label}: ${value.slice(m[0].length).trim()}`;
+}
+
+/**
  * `label → value` pairs of a ship's printed text: every value of its field
  * lines, and of its running text those a following label ends.
  */
 export function shipPairs(fields: readonly (readonly [string, string])[], body: string): Map<string, string> {
-    const pairs = labelPairs(fields.map(([label, value]) => `${label}: ${value}`).join("\n"), PANEL);
+    const pairs = labelPairs(
+        fields.map(([label, value]) => `${label}: ${valueBeforeLabel(value)}`).join("\n"),
+        PANEL,
+    );
     for (const [label, value] of labelPairs(body, PANEL, true)) {
         if (!pairs.has(label)) {
             pairs.set(label, value);

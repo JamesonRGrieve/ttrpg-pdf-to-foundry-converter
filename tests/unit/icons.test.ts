@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { applyDefaultIcons, ICON_CDN, ICONS, iconFor, iconRoleFor } from "../../src/infer/icons.ts";
+import {
+    applyDefaultIcons,
+    ICON_CDN,
+    ICONS,
+    iconFor,
+    iconRoleFor,
+    PORTRAIT_PLACEHOLDER,
+} from "../../src/infer/icons.ts";
 import type { Entity, JsonObject } from "../../src/types/entity.ts";
 
 const doc = (type: string, name: string, system: JsonObject = {}): JsonObject => ({ type, name, system });
@@ -99,5 +106,12 @@ describe("default icons by function", () => {
             `${ICON_CDN}/lorc/bestial-fangs.svg`,
             "modules/x/assets/b.png",
         ]);
+    });
+
+    it("gives an actor with no art and no icon the placeholder portrait, on its token too", () => {
+        const npc = entity({ name: "Lamp Keeper", type: "dh2-npc", system: {} }, "Actor");
+        applyDefaultIcons([npc]);
+        expect(npc.fields["img"]).toBe(PORTRAIT_PLACEHOLDER);
+        expect(npc.fields["prototypeToken"]).toEqual({ texture: { src: PORTRAIT_PLACEHOLDER } });
     });
 });

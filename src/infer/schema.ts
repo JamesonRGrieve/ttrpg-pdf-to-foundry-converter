@@ -103,6 +103,7 @@ export const SHIP_WEAPON_TYPES = [
 
 /** The system's armour types (the armour `type` choices). */
 export const ARMOUR_TYPES = [
+    "basic",
     "flak",
     "mesh",
     "carapace",
@@ -388,6 +389,9 @@ const PHYSICAL: ReadonlySet<ItemType> = new Set([
     "armourModification",
 ]);
 
+/** The physical items the system equips (its equippable template): only these hold `state`. */
+const EQUIPPABLE: ReadonlySet<ItemType> = new Set(["weapon", "armour", "gear", "forceField", "cybernetic"]);
+
 /**
  * The standard cost shape: a native acquisition field per line plus the
  * line-asymmetric `homebrew` block. Unauthored values are `null`.
@@ -501,7 +505,65 @@ export function variantizeRulesFields(system: JsonObject, line: Line, type?: str
 
 /** Transient owned-item state; shared, never variantized or provenanced. */
 function stateBlock(): JsonObject {
-    return { equipped: false, stowed: false, container: "" };
+    return { equipped: false, inBackpack: false, container: "" };
+}
+
+/**
+ * Where an item type keeps the text a reader filed as its effect: the
+ * schema's own name for that field, or `null` where the type has none and
+ * the text belongs in its description. Types not listed hold `effect`.
+ */
+const EFFECT_FIELD: Partial<Record<string, string | null>> = {
+    specialAbility: "benefit",
+    vehicleTrait: null,
+    medal: null,
+    darkPact: null,
+    criticalInjury: null,
+};
+
+/**
+ * Move an item's `effect` to the field its type's schema holds it in, or,
+ * for a type with none, into its description: what is printed stays on the
+ * document, and no field the system never reads is written.
+ */
+export function placeEffect(system: JsonObject, type: string): void {
+    const effect = system["effect"];
+    if (!(type in EFFECT_FIELD) || effect === undefined) {
+        return;
+    }
+    Reflect.deleteProperty(system, "effect");
+    const field = EFFECT_FIELD[type];
+    if (typeof field === "string") {
+        if (system[field] === undefined) {
+            system[field] = effect;
+        }
+        return;
+    }
+    if (typeof effect !== "object" || effect === null || Array.isArray(effect)) {
+        return;
+    }
+    const description = system["description"];
+    for (const [key, html] of Object.entries(effect)) {
+        if (typeof html !== "string" || html.trim() === "") {
+            continue;
+        }
+        const own =
+            typeof description === "object" && description !== null && !Array.isArray(description)
+                ? description[key]
+                : undefined;
+        if (
+            typeof own === "object" &&
+            own !== null &&
+            !Array.isArray(own) &&
+            typeof own["value"] === "string"
+        ) {
+            if (!own["value"].includes(html)) {
+                own["value"] = `${own["value"]}${html}`;
+            }
+        } else if (typeof description === "object" && description !== null && !Array.isArray(description)) {
+            description[key] = { value: html, chat: "", summary: "" };
+        }
+    }
 }
 
 export interface ItemInput {
@@ -554,7 +616,10 @@ export function buildItem(input: ItemInput): JsonObject {
     if (PHYSICAL.has(input.type)) {
         const printed = input.system["cost"];
         system["cost"] = typeof printed === "number" ? costShape(input.line, printed) : costShape();
-        system["state"] = stateBlock();
+        // Only what is worn, carried or wielded has an equip state.
+        if (EQUIPPABLE.has(input.type)) {
+            system["state"] = stateBlock();
+        }
     }
     return { name: input.name, type: input.type, system, effects: [], flags: {} };
 }

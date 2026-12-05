@@ -1033,15 +1033,28 @@ export function besideInsetTables(ir: IR, tableRuns: ReadonlySet<IRTextRun>): IR
     return moved.size === 0 ? ir : { ...ir, runs: ir.runs.map((r) => moved.get(r) ?? r) };
 }
 
-export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entry[] {
+/**
+ * Entries headed in the text. `folio` gives a page's printed number: a margin
+ * line reading as it (its digits spaced apart or not) is the page's folio and
+ * belongs to no entry.
+ */
+export function detectEntries(
+    read: IR,
+    tableRuns: ReadonlySet<IRTextRun>,
+    folio: (pageIndex: number) => string = () => "",
+): Entry[] {
     const ir = besideInsetTables(read, tableRuns);
     const body = bodyStyle(ir);
     const marginal = marginalIn(ir);
+    const isFolio = (l: TextLine): boolean => {
+        const printed = folio(l.pageIndex);
+        return printed !== "" && marginal(l) && l.text.replace(/\s+/gu, "") === printed;
+    };
     // A table's runs are no text: a line sharing a baseline with a table's
     // (a heading beside a header's second line, a field beside a caption) is
     // read without them, its other runs grouped by baseline again (a table's
     // run may have bridged two baselines into one line).
-    const unfigured = withoutRunningFurniture(buildLines(ir), marginal);
+    const unfigured = withoutRunningFurniture(buildLines(ir), marginal).filter((l) => !isFolio(l));
     const prose = withoutFigures(unfigured);
     // A chapter's title, set far larger than the text at the head of its
     // column, ends every section before it even where it is read as part of
@@ -1187,6 +1200,32 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
      * it heads its own text but no headings after it.
      */
     const listed = new Set<Heading>();
+    const tablesByPage = new Map<number, IRTextRun[]>();
+    for (const r of tableRuns) {
+        tablesByPage.set(r.pageIndex, [...(tablesByPage.get(r.pageIndex) ?? []), r]);
+    }
+    /** Whether `a` comes after `b` in reading order (page, column, top to bottom). */
+    const follows = (
+        a: { pageIndex: number; column: number; y: number },
+        b: { pageIndex: number; column: number; y: number },
+    ): boolean =>
+        a.pageIndex !== b.pageIndex
+            ? a.pageIndex > b.pageIndex
+            : a.column !== b.column
+              ? a.column > b.column
+              : a.y < b.y;
+    /**
+     * Whether a table is set between two lines: a heading over one has
+     * something under it, though no line of the table joins its entry.
+     */
+    const tableBetween = (from: TextLine, to: TextLine): boolean => {
+        for (let page = from.pageIndex; page <= to.pageIndex; page++) {
+            if ((tablesByPage.get(page) ?? []).some((r) => follows(r, from) && follows(to, r))) {
+                return true;
+            }
+        }
+        return false;
+    };
     /** Headings in a row at one size, each with nothing under it. */
     let emptySiblings = 0;
     let current: Entry | null = null;
@@ -1381,7 +1420,11 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
             const before: Entry | null = current;
             close();
             const sibling = before !== null && Math.abs(before.heading.size - heading.size) < LEVEL_STEP;
-            const empty = before !== null && before.fields.length === 0 && before.body.trim().length <= 2;
+            const empty =
+                before !== null &&
+                before.fields.length === 0 &&
+                before.body.trim().length <= 2 &&
+                (headingLine === null || !tableBetween(headingLine, line));
             emptySiblings = sibling && empty ? emptySiblings + 1 : 0;
             while (
                 (stack.at(-1)?.size ?? Number.POSITIVE_INFINITY) <= heading.size + LEVEL_STEP ||
@@ -1433,6 +1476,20 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
             continue;
         }
         const last = entry.fields[entry.fields.length - 1];
+        // A line starting past the right end of an open field's line, on its
+        // page, is the column beside it (prose set next to a boxed block of
+        // fields): the entry's text, and the field may still run on below.
+        const besideField =
+            lastFieldLine !== null &&
+            last !== undefined &&
+            !endsSentence(last[1]) &&
+            line.pageIndex === lastFieldLine.pageIndex &&
+            (visibleRuns(line)[0]?.x ?? 0) > lastFieldLine.right + (visibleRuns(line)[0]?.size ?? 0);
+        if (besideField) {
+            bodyLines.push(line.text);
+            lastBody = line;
+            continue;
+        }
         // In a block of fields whose values are set apart in a column of their
         // own, a value runs on only in that column: a line back at the margin
         // is the entry's text.

@@ -892,6 +892,8 @@ export function joinContinuations<T extends DetectedTable>(tables: readonly T[])
     });
 }
 
+/** Column edges a long run must cross to read as prose rather than a record. */
+const PROSE_CROSSINGS = 2;
 /** A gap this many times the table's median line gap ends the table. */
 const TABLE_END_GAP_FACTOR = 3;
 /** A single run this long crossing column edges is running prose, not a cell. */
@@ -946,12 +948,15 @@ export function tableBody(
             0.5,
         );
         const displayed = body.length > 0 && line.runs.some((r) => r.size > DISPLAY_SIZE_FACTOR * recordSize);
+        // A long run set across the columns' edges is prose: across two of
+        // them, or across the one a table of two columns has.
+        const crossings = Math.min(PROSE_CROSSINGS, colBoundaries.length - 1);
         const isProse = (l: RawRow): boolean =>
             l.runs.some(
                 (r) =>
                     r.text.trim().length > PROSE_RUN_LENGTH &&
                     colBoundaries.filter((b) => b > r.x + COLUMN_EDGE_TOLERANCE && b < r.x + r.width)
-                        .length >= 2,
+                        .length >= crossings,
             );
         const proseRun = isProse(line);
         // A record's key is a name or value; a sentence break in it is prose.
@@ -987,8 +992,13 @@ export function tableBody(
             return false;
         };
         const halfTheColumns = colBoundaries.length / 2;
+        // A line with prose set directly beneath it is a heading below the
+        // table, whatever follows the prose.
+        const proseBelow = lines[i + 1] !== undefined && isProse(lines[i + 1] as RawRow);
         const setApart =
-            wide(gapBefore) && columnsOf(line) < 2 && !resumes((l) => columnsOf(l) >= halfTheColumns, never);
+            wide(gapBefore) &&
+            columnsOf(line) < 2 &&
+            (proseBelow || !resumes((l) => columnsOf(l) >= halfTheColumns, never));
         // A larger line is the table's own section row while records follow
         // it — two cells or more, not a line of prose or a `Label:` field
         // line — and otherwise a heading below the table.
@@ -1237,13 +1247,13 @@ function findHeader(lines: readonly RawRow[]): RawRow | null {
 function headerColumns(header: RawRow, band: readonly IRTextRun[]): Set<number> {
     const faces = new Set(header.runs.map((r) => `${r.font}|${r.weight}`));
     const columns = new Set(header.runs.map((r) => r.column));
-    for (const r of band) {
+    const onBaseline = band.filter((r) => Math.abs(r.y - header.y) < Y_TOL && r.text.trim().length > 0);
+    // A column whose line at the header's baseline also sets text in another
+    // face is running prose with a bold phrase in it, not more of the header.
+    const prose = new Set(onBaseline.filter((r) => !faces.has(`${r.font}|${r.weight}`)).map((r) => r.column));
+    for (const r of onBaseline) {
         // A bold `Label:` beside the header is a field line's label, not a column's.
-        if (
-            Math.abs(r.y - header.y) < Y_TOL &&
-            faces.has(`${r.font}|${r.weight}`) &&
-            !r.text.trim().endsWith(":")
-        ) {
+        if (faces.has(`${r.font}|${r.weight}`) && !r.text.trim().endsWith(":") && !prose.has(r.column)) {
             columns.add(r.column);
         }
     }

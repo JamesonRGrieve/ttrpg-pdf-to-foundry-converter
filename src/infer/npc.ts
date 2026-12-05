@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { JsonObject } from "../types/entity.ts";
 import { diagramArmour, HIT_LOCATIONS, type HitLocation, type LocationArmour } from "./armour-diagram.ts";
+import { headerRole } from "./columns.ts";
 import { inlineWeapons } from "./inline-weapons.ts";
-import { splitTier } from "./names.ts";
+import { splitTier, titleCase } from "./names.ts";
 import { listedSkills, readsWhole, skillKey, trainedSkillsOf } from "./npc-skills.ts";
 import { splitTopLevel } from "./origin-paths.ts";
 import { panelWeapons } from "./panel-weapons.ts";
@@ -28,8 +29,8 @@ const LABELS: readonly [RegExp, StatField][] = [
     [/\btalents?\s*:/iu, "talents"],
     [/\btraits?\s*:/iu, "traits"],
     [/\bweapons?\s*:/iu, "weapons"],
-    [/\bgear\s*:/iu, "gear"],
-    [/\bcybernetics?\s*:/iu, "cybernetics"],
+    [/\b(?:gear|equipment)\s*:/iu, "gear"],
+    [/\b(?:cybernetics?|implants?)\s*:/iu, "cybernetics"],
     [/\bpsychic\s+powers?\s*:/iu, "psychicPowers"],
     [/\bpsy(?:chic)?\s+rating\s*:/iu, "psyRating"],
     [/\bfate\s+points?\s*:/iu, "fate"],
@@ -55,7 +56,7 @@ type StatField =
 /** An Item a statblock lists, before it is resolved against the document's own Items. */
 export interface NpcItem {
     name: string;
-    type: "talent" | "trait" | "weapon" | "gear";
+    type: "talent" | "trait" | "weapon" | "gear" | "cybernetic" | "psychicPower";
     specialization?: string;
     /** Fields the statblock prints for the item itself (a boxed weapon profile). */
     system?: JsonObject;
@@ -164,10 +165,14 @@ const WOUNDS_LABELLED = /\bWOUNDS?\s*:?\s*(\d+)/iu;
 
 /**
  * Small-caps labels arrive letter-split — an enlarged initial as its own run
- * ("H ALF", "C HARGE") — so a lone capital followed by capitals is rejoined.
+ * ("H ALF", "C HARGE") — so a lone capital followed by capitals is rejoined,
+ * unless those capitals are a profile label of their own: the capital before
+ * one ends the word before it ("SW o r D CLASS"), or stands apart ("A RNG").
  */
 export function rejoinSmallCaps(text: string): string {
-    return text.replace(/\b(\p{Lu}) (?=\p{Lu}{2,}\b)/gu, "$1");
+    return text.replace(/\b(\p{Lu}) (\p{Lu}{2,})\b/gu, (whole, initial: string, rest: string) =>
+        headerRole(rest) !== null && headerRole(`${initial}${rest}`) === null ? whole : `${initial}${rest}`,
+    );
 }
 
 /** A printed location word → the hit locations it covers ("Arms" both, "Chest" the body). */
@@ -290,6 +295,13 @@ export function firstSentence(text: string): string {
     return m?.[1] ?? text;
 }
 
+/**
+ * A footnote opening on its mark after a full stop ("… bio-auspex. * Its
+ * parts …"); a mark after a listed name's bracket points to a note
+ * ("Critical Mass (Horde Only)†, Daemonic").
+ */
+const FOOTNOTE = /(?<=\.[)\]]?)\s*[*\u2020\u2021\u00a7]+\s*\p{Lu}[\s\S]*$/u;
+
 export function parseNpc(grid: DetectedNumericGrid): ParsedNpc {
     const { name, tier } = splitTier(grid.name);
     const system: JsonObject = {};
@@ -312,6 +324,18 @@ export function parseNpc(grid: DetectedNumericGrid): ParsedNpc {
     // text, whatever follows it (a named rule's label the field labels do
     // not know); fields read only from the running text otherwise.
     const fields = { ...splitFields(panel), ...blockFields(grid.blocks) };
+    // A note keyed to a footnote mark, set after a field's closing stop, is
+    // none of the field: it is kept as printed.
+    for (const [field, text] of Object.entries(fields) as [StatField, string][]) {
+        const note = FOOTNOTE.exec(text);
+        if (note !== null) {
+            fields[field] = text
+                .slice(0, note.index)
+                .trim()
+                .replace(/[.;,]+$/u, "");
+            unparsed.push(`note: ${note[0].trim()}`);
+        }
+    }
     const int = (field: StatField): number | null => {
         const text = fields[field];
         if (text === undefined) {
@@ -389,18 +413,27 @@ export function parseNpc(grid: DetectedNumericGrid): ParsedNpc {
         system["armour"] = authoredArmour(diagramArmour(grid.armourDiagram, bonus));
     }
     if (fields.skills !== undefined) {
-        system["skills"] = tidyList(listOnly(fields.skills));
-        // A line with an entry that did not read whole (another field's text
-        // run into it, a callout number beside it) is kept as printed only.
-        const skills = listedSkills(tidyList(listOnly(fields.skills)));
+        // The schema holds skills only as trained skills. A line with an entry
+        // that did not read whole (another field's text run into it, a callout
+        // number beside it) is kept as printed, among what was not parsed.
+        const printed = tidyList(listOnly(fields.skills));
+        const skills = listedSkills(printed);
         if (skills.length > 0 && skills.every(readsWhole)) {
             system["trainedSkills"] = trainedSkillsOf(skills);
+        } else if (printed.trim().length > 0) {
+            unparsed.push(`skills: ${printed}`);
         }
     }
 
-    const listed = (["talents", "traits", "weapons", "gear"] as const).flatMap((key) =>
-        listedItems(fields[key] ?? "", LIST_ITEM_TYPE[key]),
-    );
+    const listed = (
+        ["talents", "traits", "weapons", "gear", "cybernetics", "psychicPowers"] as const
+    ).flatMap((key) => listedItems(fields[key] ?? "", LIST_ITEM_TYPE[key]));
+    // A statblock may give its psy rating only as its psyker trait's ("Psyker (PR 3)").
+    const psyker = listed.find((i) => i.type === "trait" && /^psyker$/iu.test(i.name.trim()));
+    const psykerLevel = psyker?.system?.["level"];
+    if (system["psy"] === undefined && typeof psykerLevel === "number") {
+        system["psy"] = { rating: psykerLevel };
+    }
     const size = sizeOf(listed);
     if (size !== null) {
         system["size"] = size;
@@ -412,7 +445,8 @@ export function parseNpc(grid: DetectedNumericGrid): ParsedNpc {
         .map((w): NpcItem => {
             const profile = mapRow("weapon", w.cells).system;
             return {
-                name: w.name,
+                // A name set in small capitals reaches the text layer in scrambled case.
+                name: titleCase(w.name),
                 type: "weapon",
                 system: w.count === null ? profile : { ...profile, quantity: w.count },
             };
@@ -491,7 +525,14 @@ export function blockFields(blocks: DetectedNumericGrid["blocks"]): Partial<Reco
 }
 
 /** The Item type each statblock list names. */
-const LIST_ITEM_TYPE = { talents: "talent", traits: "trait", weapons: "weapon", gear: "gear" } as const;
+const LIST_ITEM_TYPE = {
+    talents: "talent",
+    traits: "trait",
+    weapons: "weapon",
+    gear: "gear",
+    cybernetics: "cybernetic",
+    psychicPowers: "psychicPower",
+} as const;
 
 /** A parenthetical closing a listed name: a talent's specialisation, a weapon's profile. */
 const CLOSING_PARENTHETICAL = /^(?<base>[^(]+?)\s*\((?<inner>.*)\)\s*$/su;
@@ -525,8 +566,22 @@ export function countedName(entry: string): { name: string; quantity: number | n
         : { name: m["name"], quantity: Number(m["n"]) };
 }
 
+/**
+ * A note mark ("†", "‡") opening a sentence: the list's footnote begins there
+ * ("… Lantern Plate†† † Due to the plate, …"). A mark the text layer sets
+ * inside a name ("Strange †† Physiology", "best † quality") or before an
+ * entry after the list's comma is no footnote.
+ */
+const FOOTNOTE_START = /(?<![,;:]\s*)\s[\u2020\u2021]+\s*\p{Lu}\p{Ll}*\s+\p{Ll}[\s\S]*$/u;
+/** A note mark set after a listed name, pointing to its footnote: no part of the name. */
+const NOTE_MARKS = /[\u2020\u2021]+/gu;
+
 export function listedItems(text: string, type: NpcItem["type"]): NpcItem[] {
-    return splitTopLevel(text.replace(/\.\s*$/u, ""), /^[,;]\s*/u)
+    const listed = text
+        .replace(FOOTNOTE_START, "")
+        .replace(NOTE_MARKS, "")
+        .replace(/\s{2,}/gu, " ");
+    return splitTopLevel(listed.replace(/\.\s*$/u, ""), /^[,;]\s*/u)
         .filter((entry) => /\p{L}/u.test(entry) && !NO_ENTRY.test(entry))
         .map((entry) => {
             const inner = CLOSING_PARENTHETICAL.exec(entry)?.groups?.["inner"]?.trim() ?? "";
@@ -552,6 +607,10 @@ export function listedItems(text: string, type: NpcItem["type"]): NpcItem[] {
             }
             // A talent's specialisation and a trait's rating are the schema's
             // own fields of the item, no part of its name.
+            // A listed power's bracket is a note on it ("(see sidebar)"), never its name.
+            if (type === "psychicPower") {
+                return { name: listedBase(entry), type };
+            }
             if (type === "talent" && inner.length > 0) {
                 return { name: listedBase(entry), type, specialization: inner };
             }

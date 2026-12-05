@@ -372,13 +372,31 @@ interface Banner {
 /** Points of horizontal gap within which a field label's runs still read as one label. */
 const PANEL_WORD_GAP = 3;
 
+/**
+ * A run of three or more lone letters set apart ("o r n S"): one word whose
+ * glyphs the text layer spaced, as it does small capitals. The words of such
+ * a name are told apart by the gaps between runs, not the spaces within one.
+ */
+const LETTER_SPACED = /^\p{L}(?: \p{L}){2,}$/u;
+
+/** Largest share of the text before it at which a raised run reads as a superscript. */
+const SUPERSCRIPT_SHARE = 0.7;
+/** Share of the size before it by which a smaller run's baseline must rise to read as raised. */
+const SUPERSCRIPT_RISE = 0.2;
+
 /** Join a line's runs left to right, spacing only across visible gaps. */
 function joinLine(runs: readonly IRTextRun[]): string {
     const fragments: string[] = [];
     let prevEnd = Number.NEGATIVE_INFINITY;
     let prevSize = 0;
+    let prevY = 0;
     for (const r of [...runs].sort((a, b) => a.x - b.x)) {
         if (r.text.length === 0) {
+            continue;
+        }
+        // Text set small and raised after a value is a note on how it is made
+        // up (a bonus's "1+SB", a penetration's "2+PR"), no part of the value.
+        if (r.size <= SUPERSCRIPT_SHARE * prevSize && r.y > prevY + SUPERSCRIPT_RISE * prevSize) {
             continue;
         }
         if (
@@ -387,9 +405,10 @@ function joinLine(runs: readonly IRTextRun[]): string {
         ) {
             fragments.push(" ");
         }
-        fragments.push(r.text);
+        fragments.push(LETTER_SPACED.test(r.text) ? r.text.replace(/ /gu, "") : r.text);
         prevEnd = r.x + r.width;
         prevSize = r.size;
+        prevY = r.y;
     }
     return fragments.join("").replace(/\s+/gu, " ").trim();
 }
