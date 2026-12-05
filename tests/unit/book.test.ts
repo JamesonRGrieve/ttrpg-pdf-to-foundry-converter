@@ -180,6 +180,28 @@ describe("titles two printings agree on", () => {
         expect(inferBookTitle(ir(null, unprinted))).toBe("Untitled");
     });
 
+    it("names the book by a mark each of its two notices lists once and its blurb prints", () => {
+        const runs = [
+            run("WI", 0, 100, 700, 40),
+            run(
+                "Light the Glass Lantern tonight. © Lamp Company Limited 2013. Lamp Company, Wick Lore, the Glass Lantern, the foregoing marks' respective logos, and the Wick Lore game setting.",
+                1,
+                50,
+                100,
+                7,
+            ),
+            run(
+                "© Lamp Company Limited 2013. Lamp Company, Wick Lore, Wick Lore Glass Lantern, the foregoing marks' respective logos, and the Wick Lore game setting.",
+                2,
+                50,
+                100,
+                7,
+            ),
+            run("Wick Lore rules apply.", 3, 50, 400, 10),
+        ];
+        expect(inferBookTitle(ir(null, runs))).toBe("The Glass Lantern");
+    });
+
     it("names the book by a notice mark its back cover prints again, not by one only the cover shows", () => {
         const runs = [
             run("WICK LORE", 0, 100, 700, 40),

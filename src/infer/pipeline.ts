@@ -33,7 +33,7 @@ import {
 } from "./columns.ts";
 import { applyCuePresets } from "./cue-presets.ts";
 import { applyCyberneticTypes } from "./cybernetic-types.ts";
-import { detectEntries, type Entry, runningHeads } from "./detect-entries.ts";
+import { detectEntries, type Entry, fieldPages, runningHeads } from "./detect-entries.ts";
 import { detectNumericGrids } from "./detect-grids.ts";
 import { captionNames, detectStatRows } from "./detect-stat-rows.ts";
 import { detectTables } from "./detect-tables.ts";
@@ -2133,21 +2133,33 @@ function extractInlineWeapons(entries: readonly Entry[], out: EntityCollector): 
         // A rule naming a weapon may close on its profile unbracketed ("…
         // Heavy: 100m; S/2/—; 2d10+5 R; Pen 8; …"): the profile of the weapon
         // the rule is named for, read as a bracketed one.
-        const closing = entry.fields.flatMap(([label, value]) => {
+        const closing = entry.fields.flatMap((field) => {
+            const [label, value] = field;
             const m = CLOSING_PROFILE.exec(value);
             const cls = m?.groups?.["cls"];
             if (m === null || cls === undefined || parseWeaponClass(cls) === null) {
                 return [];
             }
             closingNames.add(nameKey(label));
-            return [`${label.trim()} (${cls}; ${m.groups?.["profile"] ?? ""})`];
+            return [
+                {
+                    text: `${label.trim()} (${cls}; ${m.groups?.["profile"] ?? ""})`,
+                    page: fieldPages.get(field) ?? entry.heading.pageIndex,
+                },
+            ];
         });
-        const text = [
-            entry.body,
-            ...entry.fields.map(([label, value]) => `${label}: ${value}`),
+        // Each part read at the page it is printed on: a statblock's weapon
+        // list may sit pages past the heading its entry opens under.
+        const headingPage = entry.heading.pageIndex;
+        const pageOf = (field: readonly [string, string]): number => fieldPages.get(field) ?? headingPage;
+        const parts: { text: string; page: number }[] = [
+            { text: entry.body, page: headingPage },
+            ...entry.fields.map((f) => ({ text: `${f[0]}: ${f[1]}`, page: pageOf(f) })),
             ...closing,
-        ].join("\n");
-        for (const weapon of inlineWeapons(text)) {
+        ];
+        for (const { weapon, page } of parts.flatMap((p) =>
+            inlineWeapons(p.text).map((w) => ({ weapon: w, page: p.page })),
+        )) {
             const key = nameKey(weapon.name);
             if (named.has(key)) {
                 continue;
@@ -2162,12 +2174,12 @@ function extractInlineWeapons(entries: readonly Entry[], out: EntityCollector): 
                     name: weapon.name,
                     line: out.line,
                     book: out.sourceBook,
-                    page: out.page(entry.heading.pageIndex),
+                    page: out.page(page),
                     description: "",
                     system: mapped.system,
                     variantized: mapped.variantized,
                 }),
-                entry.heading.pageIndex,
+                page,
                 `${INLINE_READING}weapon`,
             );
             count += 1;

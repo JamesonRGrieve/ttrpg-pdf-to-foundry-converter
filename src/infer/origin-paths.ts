@@ -1606,16 +1606,27 @@ const LAYOUT_HEADING = /^\s*(?:examples?|names?|descriptions?)\s*$/iu;
 const PROCESS_HEADING = /^\s*\p{L}{3,}ing\s+(?:an?|the)\s+(?=\S)/iu;
 
 /**
- * Origin readings as origins: none named by a layout word, and one headed by
- * how it is taken ("Becoming a <Name>") named for what it becomes, so it
- * joins that origin's other readings.
+ * A career's rank table captioned by the career's name ("<Name> Ranks"),
+ * set where the career's own fields follow it.
+ */
+const RANK_CAPTION = /\s+ranks\s*$/iu;
+
+/**
+ * Origin readings as origins: none named by a layout word, one headed by
+ * how it is taken ("Becoming a <Name>") named for what it becomes, and one
+ * headed by its rank table's caption named for its career, so each joins
+ * that origin's other readings.
  */
 export function asOrigins<T extends OriginPathReading>(readings: readonly T[]): T[] {
     return readings
         .filter((o) => !LAYOUT_HEADING.test(o.name))
         .map((o) =>
             PROCESS_HEADING.test(o.name) ? { ...o, name: o.name.replace(PROCESS_HEADING, "").trim() } : o,
-        );
+        )
+        .map((o) => {
+            const career = o.name.replace(RANK_CAPTION, "").trim();
+            return career !== o.name && /\p{L}{3}/u.test(career) ? { ...o, name: career } : o;
+        });
 }
 
 /** A field label only an item's profile prints. */

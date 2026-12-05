@@ -55,6 +55,29 @@ describe("alternative careers", () => {
         expect(ranks.map((r) => r.rank)).toEqual([1]);
     });
 
+    it("reads the costs a field gives as a sentence naming each tier", () => {
+        const entries = [
+            entry("OIL SELLER", 10, 700, 18, [], "Sellers carry the oil."),
+            entry("Becoming an Oil seller", 10, 500, 12, [
+                ["Required Career", "Lamplighter"],
+                ["Alternate Rank", "Rank 1 or Higher (0 xp)"],
+                [
+                    "Characteristic Advancements",
+                    "The seller's agent may purchase Fellowship Advances at 100 (Simple), 250 (Intermediate), 500 (Trained), and 1,750 (Expert), replacing that entry in Table 2–9: Lamplighter Characteristic Advancements.",
+                ],
+            ]),
+        ];
+        const [seller] = readAlternativeCareers(
+            entries,
+            [advances(11, 600, ["Oil Lore"])],
+            career,
+            () => "skill",
+        );
+        expect(seller?.careerAdvancement["characteristicCosts"]).toEqual({
+            fellowship: { simple: 100, intermediate: 250, trained: 500, expert: 1750 },
+        });
+    });
+
     it("reads each path from its section: hosts, opening rank, requirements, ranks and advances", () => {
         const entries = [
             entry("LAMP WARDEN", 10, 700, 18, [], "Wardens keep the lamps."),

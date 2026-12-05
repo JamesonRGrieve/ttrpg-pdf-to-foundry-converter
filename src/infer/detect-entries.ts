@@ -61,6 +61,12 @@ const HEADING_MAX_GAP_FACTOR = 1.3;
 const DISPLAY_MAX_GAP_FACTOR = 2.5;
 /** A line at this many times the body size is a display title, even when it breaks off mid-phrase. */
 const BROKEN_TITLE_FACTOR = 2;
+/**
+ * A line set at most this share of a heading's size, wholly to one side of
+ * the heading line, is set beside it (a table's labels by its caption), not
+ * under it: it does not part the heading from the line that wraps it.
+ */
+const ASIDE_SHARE = 0.6;
 /** A heading line within this many heading-sizes below another continues it. */
 const HEADING_WRAP_FACTOR = 1.6;
 /** A heading broken off inside an open bracket continues on a heading line within this many sizes below. */
@@ -111,6 +117,12 @@ export interface Entry {
      */
     discipline?: string;
 }
+
+/**
+ * The page each entry field is printed on (keyed by the field itself, which
+ * an entry's copies share): a field may sit pages past its entry's heading.
+ */
+export const fieldPages = new WeakMap<readonly [string, string], number>();
 
 /** A capital set this much larger than the small letters before it opens a word of its own. */
 const SMALL_CAPS_INITIAL = 1.2;
@@ -241,6 +253,50 @@ function withLeadsSized(lines: TextLine[]): TextLine[] {
     });
 }
 
+/**
+ * A baseline's runs split into its large type and the small type (at most
+ * `ASIDE_SHARE` of the line's largest) set wholly clear of it, a large size
+ * away to one side; one set when there is no such small type.
+ */
+function setApart(runs: readonly IRTextRun[]): IRTextRun[][] {
+    const seen = runs.filter((r) => r.text.trim().length > 0);
+    const largest = Math.max(0, ...seen.map((r) => r.size));
+    const small = seen.filter((r) => r.size <= ASIDE_SHARE * largest);
+    const large = seen.filter((r) => r.size > ASIDE_SHARE * largest);
+    if (small.length === 0 || large.length === 0) {
+        return [[...runs]];
+    }
+    const largeLeft = Math.min(...large.map((r) => r.x));
+    const largeRight = Math.max(...large.map((r) => r.x + r.width));
+    const smallLeft = Math.min(...small.map((r) => r.x));
+    const smallRight = Math.max(...small.map((r) => r.x + r.width));
+    const clear = smallLeft >= largeRight + largest || smallRight + largest <= largeLeft;
+    if (!clear) {
+        return [[...runs]];
+    }
+    const centre = (r: IRTextRun): number => r.x + r.width / 2;
+    const smallSide = (r: IRTextRun): boolean =>
+        smallLeft >= largeRight ? centre(r) >= largeRight : centre(r) <= largeLeft;
+    return [runs.filter((r) => !smallSide(r)), runs.filter(smallSide)];
+}
+
+/** A line of `runs` (in reading order), or null when they print nothing. */
+function lineOf(runs: IRTextRun[]): TextLine | null {
+    const text = joinRuns(runs);
+    const [first] = runs;
+    if (text.length === 0 || first === undefined) {
+        return null;
+    }
+    return {
+        pageIndex: first.pageIndex,
+        column: first.column,
+        y: first.y,
+        runs,
+        text,
+        right: Math.max(...runs.map((r) => r.x + r.width)),
+    };
+}
+
 export function buildLines(ir: IR): TextLine[] {
     const byColumn = new Map<string, IRTextRun[]>();
     for (const r of ir.runs) {
@@ -250,20 +306,10 @@ export function buildLines(ir: IR): TextLine[] {
     const out: TextLine[] = [];
     for (const columnRuns of byColumn.values()) {
         for (const group of groupByBaseline(columnRuns, BASELINE_TOLERANCE, true)) {
-            const runs = withoutShadows([...group.runs].sort((a, b) => numAsc(a.x, b.x)));
-            const text = joinRuns(runs);
-            const [first] = runs;
-            if (text.length === 0 || first === undefined) {
-                continue;
+            const line = lineOf(withoutShadows([...group.runs].sort((a, b) => numAsc(a.x, b.x))));
+            if (line !== null) {
+                out.push(line);
             }
-            out.push({
-                pageIndex: first.pageIndex,
-                column: first.column,
-                y: first.y,
-                runs,
-                text,
-                right: Math.max(...runs.map((r) => r.x + r.width)),
-            });
         }
     }
     return withLeadsSized(out).sort(
@@ -1016,6 +1062,39 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
         }
         return buildLines({ ...ir, runs }).filter((own) => own.runs.some((r) => r.text.trim().length > 0));
     });
+    // Small type set beside a heading's line on its baseline, where the
+    // heading wraps on to a line below (a caption's lines, a table's labels
+    // set by each), is a line of its own: the heading reads without it and
+    // joins its next line. Beside a heading that ends there, it is the
+    // heading's own (a profile's class by its name).
+    const headingAt = (l: TextLine): Heading | null => headingOf(l, body, marginal(l));
+    lines.splice(
+        0,
+        lines.length,
+        ...lines.flatMap((l, i) => {
+            const sets = setApart(l.runs);
+            if (sets.length < 2) {
+                return [l];
+            }
+            const parts = sets.map((set) => lineOf([...set])).filter((p): p is TextLine => p !== null);
+            const large = parts.find((p) => p.runs.some((r) => sets[0]?.includes(r)));
+            const alone = large === undefined ? null : headingAt(large);
+            const whole = headingAt(l);
+            if (alone === null || (whole !== null && whole.text === alone.text)) {
+                return [l];
+            }
+            const wraps = lines.slice(i + 1).find((n) => {
+                if (n.pageIndex !== l.pageIndex || n.column !== l.column) {
+                    return false;
+                }
+                const own = setApart(n.runs)[0] ?? n.runs;
+                const next = lineOf([...own]);
+                const h = next === null ? null : headingAt(next);
+                return h !== null && h.style === alone.style && l.y - n.y <= HEADING_WRAP_FACTOR * alone.size;
+            });
+            return wraps === undefined ? [l] : parts;
+        }),
+    );
     joinLeadIns(lines, body);
     const headingFaces = new Set<string>();
     for (const line of lines) {
@@ -1121,6 +1200,8 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
     let lastValueX: number | null = null;
     let setApartFields = 0;
     let bodyLines: string[] = [];
+    /** Whether every body line the open entry has is set beside its heading (see `ASIDE_SHARE`). */
+    let onlyAsides = false;
     let lastBody: TextLine | null = null;
     /**
      * A finished list of names whose line wrapped, then ran on into a line
@@ -1178,6 +1259,20 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
         current = null;
         bodyLines = [];
         lastBody = null;
+    };
+    /** Whether `line` is set beside the open entry's heading line (see `ASIDE_SHARE`). */
+    const besideHeading = (line: TextLine): boolean => {
+        const at = headingLine;
+        const size = current?.heading.size;
+        if (at === null || size === undefined || line.pageIndex !== at.pageIndex) {
+            return false;
+        }
+        const left = Math.min(...visibleRuns(line).map((r) => r.x));
+        const headingLeft = Math.min(...visibleRuns(at).map((r) => r.x));
+        return (
+            Math.max(...line.runs.map((r) => r.size)) <= ASIDE_SHARE * size &&
+            (left >= at.right || line.right <= headingLeft)
+        );
     };
     /** `line` follows `above` at line spacing, in its column and at its left edge. */
     /** The line follows the one above in its column at line spacing. */
@@ -1254,13 +1349,15 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
             const unfinished =
                 /\([^)]*$/u.test(openText) ||
                 FUNCTION_WORDS.has(openText.split(/\s+/u).at(-1)?.toLowerCase() ?? "");
+            // Lines set beside the heading between its lines leave it unbroken.
+            const above = bodyLines.length === 0 ? prevLine : onlyAsides ? headingLine : null;
             const wrappedHeading =
                 open.fields.length === 0 &&
-                bodyLines.length === 0 &&
+                above !== null &&
                 open.heading.style === heading.style &&
-                prevLine.pageIndex === line.pageIndex &&
-                prevLine.column === line.column &&
-                prevLine.y - line.y <=
+                above.pageIndex === line.pageIndex &&
+                above.column === line.column &&
+                above.y - line.y <=
                     (unfinished ? OPEN_HEADING_WRAP_FACTOR : HEADING_WRAP_FACTOR) * heading.size;
             // A heading line opening the next column on the page, set like a
             // heading line that closed the column before with nothing after it
@@ -1297,6 +1394,7 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
             }
             current = { heading, sections: stack.map((h) => h.text), fields: [], body: "" };
             headingLine = line;
+            onlyAsides = true;
             stack.push(heading);
             lastFieldWrapped = false;
             lastFieldLine = null;
@@ -1308,6 +1406,13 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
             continue;
         }
         const entry: Entry = current;
+        // A line set beside the heading, before anything under it, is no
+        // field of the entry's ("Level: 0-499" by a table's caption).
+        if (onlyAsides && entry.fields.length === 0 && besideHeading(line)) {
+            bodyLines.push(line.text);
+            lastBody = line;
+            continue;
+        }
         // A colon-less label opens a line of its own: one continuing a sentence
         // ("… a Difficult (-10)" / "Focus Power Test …") is that sentence's words.
         const opensLine =
@@ -1320,6 +1425,7 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
         if (field !== null) {
             settle();
             entry.fields.push(field);
+            fieldPages.set(field, line.pageIndex);
             lastFieldWrapped = continues(line, field[1]);
             lastFieldLine = line;
             lastValueX = setApartValueX(line);
@@ -1373,6 +1479,9 @@ export function detectEntries(read: IR, tableRuns: ReadonlySet<IRTextRun>): Entr
         lastFieldLine = null;
         if (opensParagraph(line)) {
             bodyLines.push(PARAGRAPH_BREAK);
+        }
+        if (!besideHeading(line)) {
+            onlyAsides = false;
         }
         bodyLines.push(line.text);
         lastBody = line;

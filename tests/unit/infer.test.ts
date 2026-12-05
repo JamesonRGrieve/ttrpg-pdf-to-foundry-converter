@@ -9,6 +9,7 @@ import {
     shipTableRoles,
 } from "../../src/infer/columns.ts";
 import {
+    fieldPages,
     buildLines,
     chapterTitles,
     detectEntries,
@@ -3817,6 +3818,61 @@ describe("entry detection", () => {
         expect(entries.map((e) => e.heading.text)).toEqual([
             "GLOW SECTION",
             "WICK THE TALL, KEEPER OF THE LAMP, WARDEN OF THE LOW GLOW",
+        ]);
+    });
+
+    it("joins a heading's lines across small lines set beside them, which are no fields", () => {
+        const aside = (text: string, y: number): IRTextRun => ({ ...run(text, y, "s", 5.5), x: 300 });
+        const ir = irOf(
+            [0],
+            [
+                run("OLD RULES", 760, "h", 18),
+                run(body, 740, "b", 10),
+                run("LAMP", 474, "h", 12.5),
+                aside("Level: 0-499", 472),
+                run("WARDEN", 458, "h", 12.5),
+                aside("Trimmer", 446),
+                run("RANKS", 442, "h", 12.5),
+                { ...run("Starting Skills:", 420, "b", 10), weight: "bold" },
+                { ...run("Lamp Lore", 420, "b", 10), x: 160 },
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        const joined = entries.find((e) => e.heading.text === "LAMP WARDEN RANKS");
+        expect(joined?.fields.map(([label]) => label)).toEqual(["Starting Skills"]);
+        expect(joined?.body).toContain("Level: 0-499");
+        // A line under the heading, at its own size, still parts it.
+        const parted = irOf(
+            [0],
+            [
+                run("OLD RULES", 760, "h", 18),
+                run(body, 740, "b", 10),
+                run("LAMP", 474, "h", 12.5),
+                run("a line of text under it", 466, "b", 10),
+                run("WARDEN", 458, "h", 12.5),
+            ],
+        );
+        expect(detectEntries(parted, new Set()).map((e) => e.heading.text)).toContain("WARDEN");
+    });
+
+    it("records the page each field is printed on, past its entry's heading", () => {
+        const next = (r: IRTextRun): IRTextRun => ({ ...r, pageIndex: 1 });
+        const ir = irOf(
+            [0, 1],
+            [
+                run("LAMP BEAST", 700, "h", 18),
+                run(body, 680, "b", 10),
+                { ...run("Wounds:", 660, "b", 10), weight: "bold" },
+                { ...run("12", 660, "b", 10), x: 140 },
+                next(run(body, 700, "b", 10)),
+                next({ ...run("Weapons:", 680, "b", 10), weight: "bold" }),
+                next({ ...run("Glow cannon (Heavy; 100m)", 680, "b", 10), x: 140 }),
+            ],
+        );
+        const beast = detectEntries(ir, new Set()).find((e) => e.heading.text === "LAMP BEAST");
+        expect(beast?.fields.map((f) => [f[0], fieldPages.get(f)])).toEqual([
+            ["Wounds", 0],
+            ["Weapons", 1],
         ]);
     });
 

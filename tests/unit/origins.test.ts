@@ -1893,6 +1893,13 @@ describe("asOrigins", () => {
         ).toEqual(["Lamp Warden", "Oil Seller"]);
     });
 
+    it("names a career headed by its rank table's caption for the career", () => {
+        expect(asOrigins([reading("LAMP WARDEN RANKS"), reading("Ranks")]).map((o) => o.name)).toEqual([
+            "LAMP WARDEN",
+            "Ranks",
+        ]);
+    });
+
     it("keeps an origin's own name, even one opening on an -ing word", () => {
         expect(
             asOrigins([

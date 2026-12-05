@@ -76,9 +76,49 @@ const namesTiers = (text: string): boolean => TIERS.every((t) => new RegExp(`\\b
 /** A characteristic and a cost at each tier, as a row of a cost table read into prose ("Lamplight 100 250 500 750"). */
 const COST_ROW = /(?<name>\p{L}[\p{L} ]*?)\s+(?<costs>\d[\d,]*(?:\s+\d[\d,]*){3})\b/gu;
 
-/** Each characteristic's cost at each tier, from rows of a cost table read into prose. */
+/** A cost labelled by its tier ("250 (Intermediate)"), four in a row: a cost table's row set as a sentence. */
+const TIERED_COSTS = /(?:\d[\d,]*\s*\(\s*\p{L}+\s*\)[\s,;]*(?:and\s+)?){4}/gu;
+
+/** Letters a characteristic's name runs to when a sentence spells it out, not abbreviates it ("Fel", "T"). */
+const SPELLED_NAME = 6;
+
+/** Characteristic names a sentence spells out, longest first. */
+const CHARACTERISTIC_NAMES = Object.keys(CHARACTERISTICS)
+    .filter((n) => n.length >= SPELLED_NAME)
+    .sort((a, b) => b.length - a.length);
+
+/**
+ * Each characteristic's cost at each tier, from rows of a cost table read
+ * into prose, or from a sentence giving each tier's cost by name ("…
+ * Lamplight Advances at 100 (Simple), 250 (Intermediate), 500 (Trained), and
+ * 750 (Expert)"): the characteristic it names last before them.
+ */
 function proseCosts(text: string): JsonObject {
     const out: JsonObject = {};
+    for (const m of text.matchAll(TIERED_COSTS)) {
+        const byTier = new Map(
+            [...m[0].matchAll(/(\d[\d,]*)\s*\(\s*(\p{L}+)\s*\)/gu)].map((p) => [
+                (p[2] ?? "").toLowerCase(),
+                Number((p[1] ?? "").replace(/,/gu, "")),
+            ]),
+        );
+        const sentence = (
+            text
+                .slice(0, m.index)
+                .split(/[.!?]\s/u)
+                .at(-1) ?? ""
+        ).toLowerCase();
+        const named = CHARACTERISTIC_NAMES.map((n) => ({
+            n,
+            at: sentence.search(new RegExp(`(?<!\\p{L})${n}(?!\\p{L})`, "u")),
+        }))
+            .filter(({ at }) => at >= 0)
+            .sort((a, b) => b.at - a.at || b.n.length - a.n.length)[0];
+        const key = named === undefined ? undefined : CHARACTERISTICS[named.n];
+        if (key !== undefined && TIERS.every((t) => byTier.has(t))) {
+            out[key] = Object.fromEntries(TIERS.map((t) => [t, byTier.get(t) ?? 0]));
+        }
+    }
     for (const m of text.matchAll(COST_ROW)) {
         const words = (m.groups?.["name"] ?? "").trim().toLowerCase().split(/\s+/u);
         const key = [words.slice(-2).join(" "), words.at(-1) ?? ""]
@@ -373,6 +413,10 @@ export function readAlternativeCareers(
             ...section
                 .filter((e) => namesTiers(`${e.heading.text} ${e.body}`))
                 .map((e) => proseCosts(e.body)),
+            // A field may give them as a sentence ("Characteristic Advancements: …").
+            ...section.flatMap((e) =>
+                e.fields.filter(([, v]) => namesTiers(v)).map(([l, v]) => proseCosts(`${l}: ${v}`)),
+            ),
             ...own.filter((t) => t.kind === "characteristics").map((t) => characteristicCosts(t.rows)),
         ) as JsonObject;
         const ranks = (

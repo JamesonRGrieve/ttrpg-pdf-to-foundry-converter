@@ -188,18 +188,25 @@ function mentionedMark(ir: IR, pages: readonly number[]): string | null {
     if (notices.length === 0) {
         return null;
     }
-    const noticeLetters = notices.map(({ text }) => lettersOf(text)).join(" ");
+    // The notice runs from its copyright sign; what a page prints before it
+    // (a back cover's blurb) is the book's own text.
+    const noticeOf = (text: string): string => text.slice(text.indexOf("©"));
     const onNotice = new Set(notices.map(({ p }) => p));
     const off = wordsOf(
-        ir.runs
-            .filter((r) => !onNotice.has(r.pageIndex))
-            .map((r) => r.text)
-            .join(" "),
+        [
+            ...ir.runs.filter((r) => !onNotice.has(r.pageIndex)).map((r) => r.text),
+            ...notices.map(({ text }) => text.slice(0, text.indexOf("©"))),
+        ].join(" "),
     ).join(" ");
+    // Listed once by each notice that lists it (a book may print its notice twice).
     const once = notices
         .flatMap(({ text }) => noticeMarks(text))
-        .filter((m) => noticeLetters.split(lettersOf(m)).length === 2);
-    return once.find((m) => phrasePattern(m).test(off)) ?? null;
+        .filter((m) =>
+            notices.every(({ text }) => lettersOf(noticeOf(text)).split(lettersOf(m)).length <= 2),
+        );
+    const mark = once.find((m) => phrasePattern(m).test(off));
+    // A mark set mid-list ("the Glass Lantern") opens the title it names on a capital.
+    return mark === undefined ? null : mark.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 }
 
 /** Pages from the end (the back cover) whose largest lines may print the title. */
