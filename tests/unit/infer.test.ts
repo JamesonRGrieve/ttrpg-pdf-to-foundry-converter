@@ -123,6 +123,7 @@ import {
     continuedTables,
     catalogueGear,
     dropCreatureGear,
+    dropWeaponComponents,
     gearRuns,
     headedProse,
     headingSpellings,
@@ -2130,6 +2131,29 @@ describe("entry typing", () => {
             "Item Wick Tonic",
             "Item Lamp Beast",
             "Actor Lamp Beast",
+        ]);
+    });
+
+    it("drops a ship component that is a ship weapon of the same name", () => {
+        const doc = (type: string, name: string): Entity => ({
+            blockId: "table:x",
+            documentType: "Item",
+            group: "rt",
+            pack: "p",
+            ordinal: 0,
+            fields: { name, type },
+            images: {},
+            provenance: { pageIndex: 0, y: 0 },
+        });
+        const entities = [
+            doc("shipComponent", "Lamp Lance Battery"),
+            doc("shipComponent", "Wick Turrets"),
+            doc("shipWeapon", "Lamp Lance  battery"),
+        ];
+        dropWeaponComponents(entities);
+        expect(entities.map((e) => `${String(e.fields["type"])} ${String(e.fields["name"])}`)).toEqual([
+            "shipComponent Wick Turrets",
+            "shipWeapon Lamp Lance  battery",
         ]);
     });
 

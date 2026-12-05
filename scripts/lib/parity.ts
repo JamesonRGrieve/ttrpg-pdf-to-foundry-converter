@@ -784,8 +784,10 @@ export function matchDocuments(
         }
     }
     const pending = (): string[] => [...ref.keys()].filter((k) => !result.has(k));
+    // In key order, so which document a loose match takes never depends on
+    // the order a module lists them in (its ids, which follow its title).
     const free = (type: string): string[] =>
-        [...out.keys()].filter((k) => typeOf(k) === type && !used.has(k));
+        [...out.keys()].filter((k) => typeOf(k) === type && !used.has(k)).sort();
     for (const key of pending()) {
         const want = unqualified(String(ref.get(key)?.["name"] ?? ""));
         if (want === "") {

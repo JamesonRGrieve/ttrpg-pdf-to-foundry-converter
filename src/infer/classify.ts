@@ -93,7 +93,16 @@ export function classifyTable(table: DetectedTable): Classification {
     ) {
         return { contentType: "force-field", confidence: 0.8 };
     }
-    const [bestType, bestScore] = scores.reduce((best, s) => (s[1] > best[1] ? s : best));
+    const [firstType, bestScore] = scores.reduce((best, s) => (s[1] > best[1] ? s : best));
+    // Kinds whose columns match alike (a name and its aptitudes, say) are told
+    // apart by the caption, where it names one of them ("Skill List").
+    const captionWords = (table.tableTitle ?? "").toLowerCase().split(/[^a-z]+/u);
+    const named = scores.find(
+        ([type, score]) =>
+            score === bestScore &&
+            captionWords.some((w) => w === type.replace(/-/gu, "") || w === `${type}s` || w === `${type}es`),
+    );
+    const bestType = named?.[0] ?? firstType;
     if (bestScore >= MATCH_THRESHOLD) {
         return { contentType: bestType, confidence: bestScore };
     }

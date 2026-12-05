@@ -162,7 +162,44 @@ function rawTitle(ir: IR): string | null {
         .join(" ");
     // A lone word from a cover ("ROLE") is a fragment of its art or banner, not a title.
     const named = wordsOf(title).filter((w) => w.length >= CHECKED_WORD).length >= MIN_COVER_TITLE_WORDS;
-    return named && readsAsTitle(title, vocabularyOff(firstPage)) ? title : null;
+    if (named && readsAsTitle(title, vocabularyOff(firstPage))) {
+        return title;
+    }
+    return mentionedMark(ir, pages);
+}
+
+/** A phrase's words, without a leading article, as a pattern matching them as whole words. */
+function phrasePattern(phrase: string): RegExp {
+    const words = wordsOf(phrase.trim().replace(/^the\s+/iu, ""));
+    return new RegExp(`(?<!\\p{L})${words.join("[^\\p{L}]+")}(?!\\p{L})`, "u");
+}
+
+/**
+ * A notice mark the notice lists once (a game line's name it lists again,
+ * as the setting its marks belong to) and the book's own text prints again
+ * off the notice: the book naming itself. A mark the book never prints is
+ * the name of another book. Null when none is.
+ */
+function mentionedMark(ir: IR, pages: readonly number[]): string | null {
+    const notices = pages
+        .slice(0, NOTICE_PAGES)
+        .map((p) => ({ p, text: pageText(ir.runs.filter((r) => r.pageIndex === p)) }))
+        .filter(({ text }) => noticeMarks(text).length > 0);
+    if (notices.length === 0) {
+        return null;
+    }
+    const noticeLetters = notices.map(({ text }) => lettersOf(text)).join(" ");
+    const onNotice = new Set(notices.map(({ p }) => p));
+    const off = wordsOf(
+        ir.runs
+            .filter((r) => !onNotice.has(r.pageIndex))
+            .map((r) => r.text)
+            .join(" "),
+    ).join(" ");
+    const once = notices
+        .flatMap(({ text }) => noticeMarks(text))
+        .filter((m) => noticeLetters.split(lettersOf(m)).length === 2);
+    return once.find((m) => phrasePattern(m).test(off)) ?? null;
 }
 
 /** Pages from the end (the back cover) whose largest lines may print the title. */
@@ -196,16 +233,21 @@ export function noticeMarks(text: string): string[] {
     const owner = /^\s*(?:copyright\s+)?([^.]*?)\s+(?:limited|ltd|inc)\b[^.]*\.?/iu.exec(after);
     const rest = owner === null ? after : after.slice(owner[0].length);
     const ownerKey = owner === null ? "" : lettersOf(owner[1] ?? "");
-    return rest
+    const listed = rest
         .replace(/\ball rights reserved\.?/giu, "")
         .split(",")
-        .map((m) => m.replace(/[*.]/gu, "").trim())
-        .filter(
-            (m) =>
-                (m.match(/\p{L}+/gu) ?? []).length >= MIN_MARK_WORDS &&
-                !/\b(?:logos?|devices?|marks?)\b/iu.test(m) &&
-                lettersOf(m) !== ownerKey,
-        );
+        .map((m) => m.replace(/[*.]/gu, "").trim());
+    // The owner's own name, listed after other marks, opens its house marks:
+    // those that follow name the owner's other properties, not this book.
+    const ownName = listed.findIndex((m, i) => i > 0 && ownerKey.length > 0 && lettersOf(m) === ownerKey);
+    return (ownName > 0 ? listed.slice(0, ownName) : listed).filter(
+        (m) =>
+            (m.match(/\p{L}+/gu) ?? []).length >= MIN_MARK_WORDS &&
+            // A figure is a year or a piece of a name a comma split ("…40" / "000 …").
+            !/\p{N}/u.test(m) &&
+            !/\b(?:logos?|devices?|marks?)\b/iu.test(m) &&
+            lettersOf(m) !== ownerKey,
+    );
 }
 
 /** A page's lines in its few largest type sizes, each size's runs read in order. */

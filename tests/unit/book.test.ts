@@ -156,6 +156,30 @@ describe("titles two printings agree on", () => {
         expect(noticeMarks("No sign here.")).toEqual([]);
     });
 
+    it("drops the owner's house marks, listed after its own name", () => {
+        expect(
+            noticeMarks(
+                "© Lamp Company Limited 2014. Wick Lore, GW, Lamp Company, the Lamp Company logo, Glass Guard, all rights reserved.",
+            ),
+        ).toEqual(["Wick Lore"]);
+    });
+
+    it("names the book, its cover set as art, by the mark listed once that its own text prints", () => {
+        const listing =
+            "© Lamp Company Limited 2013. Lamp Company, Wick Lore, The Glass Lantern, Other Volume, the foregoing marks' respective logos, and the Wick Lore game setting.";
+        const runs = [
+            run("WI", 0, 100, 700, 40),
+            run(listing, 1, 50, 100, 7),
+            run("Welcome to the Glass Lantern, a book of lamps.", 2, 50, 400, 10),
+            run("Wick Lore rules apply.", 3, 50, 400, 10),
+        ];
+        expect(inferBookTitle(ir(null, runs))).toBe("The Glass Lantern");
+        const unprinted = runs.map((r) =>
+            r.pageIndex === 2 ? { ...r, text: "Welcome to a book of lamps." } : r,
+        );
+        expect(inferBookTitle(ir(null, unprinted))).toBe("Untitled");
+    });
+
     it("names the book by a notice mark its back cover prints again, not by one only the cover shows", () => {
         const runs = [
             run("WICK LORE", 0, 100, 700, 40),

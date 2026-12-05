@@ -6,6 +6,14 @@ import type { DetectedTable } from "../../src/infer/types.ts";
 const table = (headers: string[]): DetectedTable => ({ pageIndex: 0, headers, rows: [], tableTitle: "" });
 
 describe("table classification", () => {
+    it("tells kinds whose columns match alike apart by the caption naming one", () => {
+        const headers = ["Name", "Aptitude 1", "Aptitude 2", "Descriptors"];
+        const titled = (tableTitle: string): DetectedTable => ({ ...table(headers), tableTitle });
+        expect(classifyTable(titled("Table 9–9: Lamp Skill List")).contentType).toBe("skill");
+        expect(classifyTable(titled("Table 9–8: Wick Talents")).contentType).toBe("talent");
+        expect(classifyTable(titled("")).contentType).toBe("talent");
+    });
+
     it("recognises a weapon table by its weapon-only columns", () => {
         expect(
             classifyTable(table(["Name", "Class", "Range", "RoF", "Dam", "Pen", "Clip"])).contentType,

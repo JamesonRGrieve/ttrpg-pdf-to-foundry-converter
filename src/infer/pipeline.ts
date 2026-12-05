@@ -3313,6 +3313,23 @@ export function dropCreatureGear(entities: Entity[]): void {
         }
     }
 }
+/**
+ * A table of a ship's components may list its weapons among them, by the
+ * power, space and ship points every component takes. A weapon so listed is
+ * the ship weapon of that name, which holds those values with its own
+ * profile: no component of its own.
+ */
+export function dropWeaponComponents(entities: Entity[]): void {
+    const nameOf = (e: Entity): string => nameKey(String(e.fields["name"] ?? ""));
+    const weapons = new Set(entities.filter((e) => e.fields["type"] === "shipWeapon").map(nameOf));
+    for (let i = entities.length - 1; i >= 0; i -= 1) {
+        const e = entities[i];
+        if (e?.fields["type"] === "shipComponent" && weapons.has(nameOf(e))) {
+            entities.splice(i, 1);
+        }
+    }
+}
+
 /** Marks a table reading from a row keyed by a roll. */
 export const ROLLED_ROW = ":rolled";
 
@@ -4010,6 +4027,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         new Set([...out.usedWith.keys(), ...out.ownEntryAmmunition]),
         headingSpellings(detected),
     );
+    dropWeaponComponents(entities);
     applyHeadedRules(entities, headedRules(detected), line);
     embedNpcItems(entities);
     fillSkillCharacteristics(entities);
