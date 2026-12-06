@@ -172,6 +172,20 @@ function assignRunsToColumns(runs: IRTextRun[], columns: ColumnEdge[]): TableCel
             continue;
         }
         let bestCol = nearest(run, () => true);
+        // So is such a scrap of letters ending short of the column it falls
+        // nearest, in a row whose own text in that column starts at its edge:
+        // it sits in the gutter left of the cell, not in it. A figure or a dash
+        // there is a value of a column the reader did not find, and stays.
+        const near = columns[bestCol];
+        if (
+            near !== undefined &&
+            run.text.trim().length <= MAX_MARGIN_SCRAP &&
+            /\p{L}/u.test(run.text) &&
+            run.x + run.width < near.x - X_TOLERANCE &&
+            runs.some((other, j) => other !== run && chosen[j] === bestCol && other.x >= near.x - X_TOLERANCE)
+        ) {
+            continue;
+        }
         // A word ending before its column's edge, set at another size than the
         // cell text that reaches that column in the row, is a word of the text
         // beside the table set between its rows: it stays left of the edge.

@@ -115,7 +115,14 @@ describe("vehicle profiles", () => {
         });
         const craft = of("Spacecraft");
         expect(craft.kind).toBe("aircraft");
-        expect(craft.system).toMatchObject({ type: "flyer", vehicleClass: "space", locomotion: "flyer" });
+        expect(craft.system).toMatchObject({
+            type: "flyer",
+            vehicleClass: "space",
+            locomotion: "flyer",
+            traitsText: "Enclosed, Spacecraft",
+        });
+        // A type the traits already name is not listed twice.
+        expect(of("Spacecraft", "Spacecraft").system["traitsText"]).toBe("Spacecraft");
         expect(of("Flyer").kind).toBe("aircraft");
         // A drive the vehicle traits name stands.
         expect(of("Ground Vehicle", "Tracked").system).toMatchObject({

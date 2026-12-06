@@ -54,7 +54,7 @@ const SIZE_SCALE = [
  * A printed vehicle type as the schema's `type`, `vehicleClass` and
  * locomotion: the type words the schema itself names ("Walker", "Skimmer",
  * "Flyer", "Tank", "Bike"), a ground vehicle, and a spacecraft (an aircraft
- * of the space class).
+ * of the space class, its printed type also carried as a vehicle trait).
  */
 const PRINTED_TYPES: readonly {
     pattern: RegExp;
@@ -64,6 +64,8 @@ const PRINTED_TYPES: readonly {
     flies?: true;
     /** A craft the schema's aircraft model holds though it does not fly. */
     aircraft?: true;
+    /** A printed type the schema also holds as a vehicle trait. */
+    trait?: string;
 }[] = [
     { pattern: /^\s*walker\b/iu, type: "walker", vehicleClass: "walker", locomotion: "walker" },
     // The schema's aircraft model holds flyers and skimmers alike.
@@ -81,6 +83,7 @@ const PRINTED_TYPES: readonly {
         vehicleClass: "space",
         locomotion: "flyer",
         flies: true,
+        trait: "Spacecraft",
     },
     { pattern: /^\s*tank\b/iu, type: "tank", vehicleClass: "ground" },
     { pattern: /^\s*bike\b/iu, type: "bike", vehicleClass: "ground" },
@@ -293,6 +296,13 @@ export function parseVehicle(pairs: ReadonlyMap<string, string>): ParsedVehicle 
         system["vehicleClass"] = printed.vehicleClass;
         if (printed.locomotion !== undefined && system["locomotion"] === undefined) {
             system["locomotion"] = printed.locomotion;
+        }
+        const trait = printed.trait;
+        if (trait !== undefined) {
+            const listed = typeof system["traitsText"] === "string" ? system["traitsText"] : "";
+            if (!splitList(listed).some((t) => t.toLowerCase() === trait.toLowerCase())) {
+                system["traitsText"] = listed.length > 0 ? `${listed}, ${trait}` : trait;
+            }
         }
     }
     const flies =

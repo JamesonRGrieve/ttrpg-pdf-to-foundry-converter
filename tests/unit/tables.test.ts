@@ -323,4 +323,20 @@ describe("detectTables", () => {
         const [table] = detectTables(irOf(rows));
         expect(table?.rows.map((r) => r.cells[0]?.text)).toEqual(["Glow", "Wick", "Ember"]);
     });
+
+    it("keeps a scrap in the gutter before a column out of that column's cell", () => {
+        const bold = { weight: "bold" as const };
+        const rows = [
+            [run("Key", 20, 700, 18, bold), run("Name", 100, 700, 24, bold), run("Cost", 200, 700, 20, bold)],
+            [run("A", 20, 688, 6), run("I", 70, 688, 3), run("Glow", 100, 688, 20), run("100", 200, 688, 14)],
+            [run("B", 20, 676, 6), run("Wick", 100, 676, 20), run("200", 200, 676, 14)],
+            [run("C", 20, 664, 6), run("Ember", 100, 664, 26), run("300", 200, 664, 14)],
+        ].flat();
+        const [table] = detectTables(irOf(rows));
+        expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 1)?.text)).toEqual([
+            "Glow",
+            "Wick",
+            "Ember",
+        ]);
+    });
 });
