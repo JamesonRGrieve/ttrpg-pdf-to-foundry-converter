@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { OCR_FONT_NAME } from "../ocr/scan-lines.ts";
 import type { IR, IRTextRun } from "../types/ir.ts";
 import { groupByBaseline } from "../util/baselines.ts";
 import { bodyStyle } from "../util/body-style.ts";
@@ -470,6 +471,13 @@ export function headingOf(
     }
     // A line set wholly in italics at body size is a quotation or emphasis, not a heading.
     if (runs.every((r) => r.italic) && size <= body.size + LEVEL_STEP) {
+        return null;
+    }
+    // A line the page image alone supplied keeps the case printed there: no
+    // text layer lost it. Starting in lower case, it is running text the
+    // reader took for heavier or larger type than it is, whatever capitals
+    // its run-together words show inside.
+    if (runs.every((r) => r.font === OCR_FONT_NAME) && /^\P{L}*\p{Ll}/u.test(line.text)) {
         return null;
     }
     // A field label or a sentence is not a heading, and a line carrying a value

@@ -162,6 +162,7 @@ import {
 import { TARGETS } from "../../src/infer/targets.ts";
 import type { DetectedTable, TableRow } from "../../src/infer/types.ts";
 import { createLogger } from "../../src/logger.ts";
+import { OCR_FONT_NAME } from "../../src/ocr/scan-lines.ts";
 import type { Entity, JsonObject, JsonValue } from "../../src/types/entity.ts";
 import type { IR, IRTextRun } from "../../src/types/ir.ts";
 import { inMarginBand, inSideMargin, measureMarginBands } from "../../src/util/page-bands.ts";
@@ -3527,6 +3528,19 @@ describe("headings", () => {
         expect(headingOf(italic, body, false)?.text).toBe("Captain Vane’s Lantern");
         const mixed = { ...line, runs: [roman, { ...name, font: "other" }] };
         expect(headingOf(mixed, body, false)).toBeNull();
+    });
+
+    it("reads no heading from a line the page image supplied that starts in lower case", () => {
+        const scanned = (text: string): TextLine => {
+            const line = heading([[text, 100, 200]]);
+            return {
+                ...line,
+                runs: line.runs.map((r) => ({ ...r, font: OCR_FONT_NAME, weight: "bold" as const })),
+            };
+        };
+        expect(headingOf(scanned("Lamp Warden"), body, false)?.text).toBe("Lamp Warden");
+        expect(headingOf(scanned("trimmedwicksand glowing ofLampWardens"), body, false)).toBeNull();
+        expect(headingOf(scanned("guarded lamp's inner wick orEmber Lore"), body, false)).toBeNull();
     });
 
     it("reads no heading from a statblock's row of characteristic labels", () => {

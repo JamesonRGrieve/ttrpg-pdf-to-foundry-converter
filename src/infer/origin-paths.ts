@@ -1522,6 +1522,8 @@ export function readFollowingOrigins(
 const STATBLOCK_FIELD = /^(?:movement|wounds|(?:total\s+)?armou?r|weapons?)$/iu;
 /** Statblock fields among a reading's rules that make it a statblock read as an origin. */
 const MIN_STATBLOCK_FIELDS = 2;
+/** A field label set inside another field's value: a word or two closed by a colon. */
+const INLINE_LABEL = /(?:^|\s)(\p{L}+(?:\s+\p{L}+)?)\s*:/gu;
 
 /**
  * Whether an origin reading is a creature's statblock (its Skills and Talents
@@ -1529,7 +1531,20 @@ const MIN_STATBLOCK_FIELDS = 2;
  * (Movement, Armour, Weapons, Wounds). The actor reader reads it as what it is.
  */
 export function statblockReading(o: OriginPathReading): boolean {
-    return (o.rules ?? []).filter((r) => STATBLOCK_FIELD.test(r.name.trim())).length >= MIN_STATBLOCK_FIELDS;
+    // A statblock sets two of these fields on one line ("Movement: 1/2/3/6
+    // Wounds: 9"), read as one field whose value holds the second label.
+    const labels = new Set<string>();
+    for (const r of o.rules ?? []) {
+        for (const text of [
+            r.name.trim(),
+            ...[...r.description.matchAll(INLINE_LABEL)].map((m) => m[1] ?? ""),
+        ]) {
+            if (STATBLOCK_FIELD.test(text)) {
+                labels.add(text.toLowerCase().replace(/\s+/gu, " "));
+            }
+        }
+    }
+    return labels.size >= MIN_STATBLOCK_FIELDS;
 }
 
 /** Pages back the origin a label-named reading continues may start. */

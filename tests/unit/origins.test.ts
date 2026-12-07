@@ -1626,6 +1626,13 @@ describe("statblockReading", () => {
         expect(statblockReading(reading(["Total Armour", "Wounds"]))).toBe(true);
     });
 
+    it("counts a statblock field set on the same line as another, inside its value", () => {
+        const shared = { ...reading([]), rules: [{ name: "Movement", description: "1/2/3/6 Wounds: 9" }] };
+        expect(statblockReading(shared)).toBe(true);
+        const once = { ...reading([]), rules: [{ name: "Movement", description: "1/2/3/6 Glow: 9" }] };
+        expect(statblockReading(once)).toBe(false);
+    });
+
     it("keeps an origin whose own rules are named otherwise, or name one such field alone", () => {
         expect(statblockReading(reading(["Steady Hand", "Quiet Waters"]))).toBe(false);
         expect(statblockReading(reading(["Armour"]))).toBe(false);
