@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { OCR_FONT_NAME } from "../ocr/scan-lines.ts";
 import type { JsonObject, JsonValue } from "../types/entity.ts";
 import {
     type AdvancementTable,
@@ -77,6 +78,23 @@ const brokenTitle = (text: string): boolean => {
 /** Articles: they may open a heading of its own. */
 const ARTICLES: ReadonlySet<string> = new Set(["a", "an", "the"]);
 
+/** How far apart two sizes the page image alone measured may be and still be one size, as a share of the larger. */
+const SCANNED_SIZE_SLACK = 0.1;
+
+/**
+ * Whether two headings are set in one face and size. A size the page image
+ * alone supplied is measured from the glyphs, and two lines of one size come
+ * out a little apart: those match within a slack.
+ */
+const sameType = (a: Entry["heading"], b: Entry["heading"]): boolean => {
+    const [fontA, , weightA] = a.style.split("|");
+    const [fontB, , weightB] = b.style.split("|");
+    if (a.style === b.style || fontA !== fontB || weightA !== weightB || fontA !== OCR_FONT_NAME) {
+        return a.style === b.style && a.size === b.size;
+    }
+    return Math.abs(a.size - b.size) <= SCANNED_SIZE_SLACK * Math.max(a.size, b.size);
+};
+
 /**
  * Whether the heading after a title line goes on with it: set in the same
  * face and size on the same page, and opening on a connecting word
@@ -88,8 +106,7 @@ export const continuesTitle = (title: Entry, next: Entry | undefined): boolean =
     return (
         next !== undefined &&
         next.heading.pageIndex === title.heading.pageIndex &&
-        next.heading.size === title.heading.size &&
-        next.heading.style === title.heading.style &&
+        sameType(next.heading, title.heading) &&
         FUNCTION_WORDS.has(first) &&
         !ARTICLES.has(first)
     );

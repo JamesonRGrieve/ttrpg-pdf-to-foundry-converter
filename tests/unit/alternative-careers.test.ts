@@ -9,6 +9,7 @@ import {
 import type { AdvancementTable } from "../../src/infer/career-advancement.ts";
 import type { Entry } from "../../src/infer/detect-entries.ts";
 import { TARGETS } from "../../src/infer/targets.ts";
+import { OCR_FONT_NAME } from "../../src/ocr/scan-lines.ts";
 
 const career = TARGETS.dh1.originSteps.find((s) => s.key === "career");
 if (career === undefined) {
@@ -253,5 +254,26 @@ describe("alternative careers", () => {
         expect(continuesTitle(title, entry("WICK RITES", 3, 386, 12))).toBe(false);
         expect(continuesTitle(title, entry("OF THE WICK", 3, 386, 10))).toBe(false);
         expect(continuesTitle(title, entry("OF THE WICK", 4, 700, 12))).toBe(false);
+    });
+
+    it("reads a title on into a line the page image measured a little larger, in its face", () => {
+        const set = (e: Entry, font: string, weight: string): Entry => ({
+            ...e,
+            heading: { ...e.heading, style: `${font}|${e.heading.size}|${weight}` },
+        });
+        const title = set(entry("BECOMING A LAMPWRIGHT", 3, 400, 16), OCR_FONT_NAME, "normal");
+        expect(continuesTitle(title, set(entry("OF THE WICK", 3, 386, 17.25), OCR_FONT_NAME, "normal"))).toBe(
+            true,
+        );
+        expect(continuesTitle(title, set(entry("OF THE WICK", 3, 386, 20), OCR_FONT_NAME, "normal"))).toBe(
+            false,
+        );
+        expect(continuesTitle(title, set(entry("OF THE WICK", 3, 386, 17.25), OCR_FONT_NAME, "bold"))).toBe(
+            false,
+        );
+        const printed = set(entry("BECOMING A LAMPWRIGHT", 3, 400, 16), "Serif", "normal");
+        expect(continuesTitle(printed, set(entry("OF THE WICK", 3, 386, 17.25), "Serif", "normal"))).toBe(
+            false,
+        );
     });
 });
