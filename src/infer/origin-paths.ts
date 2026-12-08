@@ -1087,6 +1087,61 @@ function fieldEntries(entry: Entry): Entry[] {
     }));
 }
 
+/** The labels of what a character starts with: the schema's grant kinds. */
+const STARTING_FIELDS: ReadonlySet<GrantField> = new Set(["skills", "talents", "traits", "equipment"]);
+
+/** Whether a label names something a character starts with. */
+const isStartingLabel = (label: string): boolean => {
+    const kind = labelField(label);
+    return kind !== undefined && STARTING_FIELDS.has(kind);
+};
+
+/** A label set inline in prose, up to three capitalised words closed by a colon: "Starting Skills:". */
+const RUN_IN_GRANT_LABEL = /(?<![\p{L}(])(?<label>\p{Lu}\p{L}*(?:\s+\p{Lu}\p{L}*){0,2})\s*:\s*/gu;
+
+/**
+ * An entry's grant fields: its own, and those its prose sets inline, the
+ * page having read their labels in body type ("… Starting Skills: A, B.
+ * Starting Talents: C."). An inline field runs to the next label of any
+ * kind, or its paragraph's end.
+ */
+export function inlineGrantFields(entry: Entry): [string, string][] {
+    const out = entry.fields.filter(([label]) => isStartingLabel(label));
+    for (const para of entry.body.split(PARAGRAPH_BREAK)) {
+        const labels = [...para.matchAll(RUN_IN_GRANT_LABEL)];
+        labels.forEach((m, i) => {
+            const label = m.groups?.["label"] ?? "";
+            if (!isStartingLabel(label)) {
+                return;
+            }
+            const end = labels[i + 1]?.index ?? para.length;
+            const value = para.slice((m.index ?? 0) + m[0].length, end).trim();
+            if (value.length > 0) {
+                out.push([label, value]);
+            }
+        });
+    }
+    return out;
+}
+
+/**
+ * What a path taking a career's first rank in its place starts with, in an
+ * origin's grants shape: the first field of each grant kind its entries set,
+ * in order.
+ */
+export function startingGrants(entries: readonly Entry[], heading: Entry["heading"]): JsonObject {
+    const seen = new Set<GrantField | undefined>();
+    const fields = entries.flatMap(inlineGrantFields).filter(([label]) => {
+        const kind = labelField(label);
+        if (seen.has(kind)) {
+            return false;
+        }
+        seen.add(kind);
+        return true;
+    });
+    return grantsOf(fieldEntries({ heading, sections: [], fields, body: "" }), () => []).grants;
+}
+
 /** Pages past its own heading that an origin's grant headings may run on. */
 const GRANT_PAGE_REACH = 1;
 

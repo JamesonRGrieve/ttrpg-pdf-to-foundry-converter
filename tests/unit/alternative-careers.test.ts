@@ -41,6 +41,110 @@ const advances = (pageIndex: number, top: number, names: string[]): AdvancementT
 });
 
 describe("alternative careers", () => {
+    it("reads a path taking only a career's first rank as that rank, taken at creation, its starting grants its own", () => {
+        const entries = [
+            entry("Wick Sister", 20, 800, 30, [], "The sisters trim the wicks."),
+            entry(
+                "WICKS IN THE NORTH",
+                20,
+                600,
+                11,
+                [["Restrictions", "Characters with this rank may not purchase Glow advances."]],
+                "They keep to the north.",
+            ),
+            entry(
+                "BECOMING A WICK SISTER",
+                21,
+                700,
+                11,
+                [
+                    ["Starting Rank", "Rank 1 (Replaces Lamplighter Rank 1 on page 9 of the Rulebook)."],
+                    ["Starting Skills", "Common Lore (Oil), Literacy."],
+                    ["Starting Talents", "Lamp Training (Oil) or Wick Training (Wax), Light Sleeper."],
+                    ["Requirements", "WP 30, Int 30"],
+                ],
+                "All Starting Skills, Talents and Gear listed here totally replace the Rank 1 Trimmer listing on page 7 of the Rulebook.",
+            ),
+        ];
+        const [sister] = readAlternativeCareers(
+            entries,
+            [advances(21, 300, ["Oil Lore", "Wick Lore"])],
+            career,
+            () => "skill",
+        );
+        expect(sister?.name).toBe("Wick Sister");
+        const alt = (sister?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect(alt["hostNames"]).toEqual(["Lamplighter", "Trimmer"]);
+        expect(alt["fromRank"]).toBe(1);
+        expect(alt["span"]).toBe("rank");
+        expect(alt["startingOnly"]).toBe(true);
+        expect(alt["requirements"]).toEqual([
+            { type: "characteristic", key: "willpower", value: 30 },
+            { type: "characteristic", key: "intelligence", value: 30 },
+        ]);
+        expect(alt["requirementsText"]).toContain("Restrictions: Characters with this rank");
+        const ranks = sister?.careerAdvancement["ranks"] as {
+            rank: number;
+            title: string;
+            minXp: number;
+            advances: unknown[];
+        }[];
+        expect(ranks.map((r) => [r.rank, r.title, r.minXp, r.advances.length])).toEqual([
+            [1, "Wick Sister", 0, 2],
+        ]);
+        const grants = sister?.grants ?? {};
+        expect((grants["skills"] as { name: string }[]).map((g) => g.name)).toEqual([
+            "Common Lore",
+            "Literacy",
+        ]);
+        expect((grants["talents"] as { name: string }[]).map((g) => g.name)).toContain("Light Sleeper");
+    });
+
+    it("reads a path taking a career's first rank with its own rank titles as that career, its grants set inline in its prose", () => {
+        const entries = [
+            entry("LAMP GUARD", 30, 800, 18, [], "The guard keeps the lamps."),
+            entry(
+                "BECOMING A LAMP GUARD SOLDIER",
+                30,
+                500,
+                11,
+                [
+                    ["Required Career", "Guard"],
+                    ["Restrictions", "Must have the Lamp World Home World Origin."],
+                ],
+                "All Startng kills Talnts and Gar lis here fully replace the Rank 1 Guard listing on pages 5 o the Core Rulebook.\n\nStarting Skills: Common Lore (Oil). Speak Language (Low Lamp), Trimming. Starting Talents: Wick Training (Wax). Starting Gear: Lamp, oil flask. Starting Wealth: 100+1d10 Thrones",
+            ),
+            entry(
+                "ALTERNATE RANK STRUCTURE",
+                30,
+                300,
+                17,
+                [],
+                "Players can use the following titles. Rank Name XP 1 Lamp Novice 0-499 2 Lamp Guard 500-999",
+            ),
+        ];
+        const [guard] = readAlternativeCareers(
+            entries,
+            [advances(31, 600, ["Oil Lore"])],
+            career,
+            () => "skill",
+        );
+        const alt = (guard?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect(alt["hostNames"]).toEqual(["Guard"]);
+        expect(alt["fromRank"]).toBe(1);
+        expect(alt["span"]).toBe("career");
+        expect(alt["requirementsText"]).toContain("Required Career: Guard");
+        expect(alt["requirementsText"]).toContain("Restrictions: Must have the Lamp World");
+        const ranks = guard?.careerAdvancement["ranks"] as { rank: number; title: string }[];
+        expect(ranks.map((r) => [r.rank, r.title])).toEqual([
+            [1, "Lamp Novice"],
+            [2, "Lamp Guard"],
+        ]);
+        const grants = guard?.grants ?? {};
+        expect((grants["talents"] as { name: string }[]).map((g) => g.name)).toEqual(["Wick Training"]);
+        expect(grants["equipment"]).toHaveLength(2);
+    });
+
     it("reads a rank printed before the first (from the advance scheme's start) as the first rank", () => {
         const entries = [
             entry("OIL SELLER", 10, 700, 18, [], "Sellers carry the oil."),
@@ -175,7 +279,13 @@ describe("alternative careers", () => {
             career,
             () => "skill",
         );
-        expect(replaced).toEqual([]);
+        // A rank taking another career's first in its place is that career's first rank, taken at creation.
+        const replacing = (replaced[0]?.careerAdvancement["alternativeTo"] ?? {}) as Record<string, unknown>;
+        expect([replacing["hostNames"], replacing["fromRank"], replacing["startingOnly"]]).toEqual([
+            ["Lamplighter"],
+            1,
+            true,
+        ]);
     });
 
     it("reads a host career closing the prose, its label run together", () => {

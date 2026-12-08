@@ -4301,12 +4301,43 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
             step: careerStepDef,
             pageIndex: alt.pageIndex,
             description: alt.description,
-            grants: {},
+            grants: alt.grants ?? {},
             modifiers: {},
         });
         const system = out.entities.at(-1)?.fields["system"];
         if (isJsonObject(system)) {
             system["careerAdvancement"] = alt.careerAdvancement;
+        }
+    }
+    // A career's own headings are no documents of their own: the one saying
+    // how to take it ("Becoming a <Name>") and its tables' captions.
+    for (const alt of alternatives) {
+        const name = cleanName(alt.name).toLowerCase();
+        const captions = new Set(
+            [...alt.tables].map((t) => cleanName(t.heading).toLowerCase()).filter((c) => c.length > 0),
+        );
+        const own = (e: Entity): boolean => {
+            const printed = e.fields["name"];
+            const system = e.fields["system"];
+            const advancement = isJsonObject(system) ? system["careerAdvancement"] : undefined;
+            if (
+                typeof printed !== "string" ||
+                Math.abs(e.provenance.pageIndex - alt.pageIndex) > ALTERNATIVE_PAGE_REACH ||
+                (isJsonObject(advancement) && isJsonObject(advancement["alternativeTo"]))
+            ) {
+                return false;
+            }
+            const taking = withoutBecoming(printed);
+            return (
+                (taking !== printed && cleanName(taking).toLowerCase() === name) ||
+                captions.has(cleanName(printed).toLowerCase())
+            );
+        };
+        for (let i = out.entities.length - 1; i >= 0; i--) {
+            const e = out.entities[i];
+            if (e !== undefined && own(e)) {
+                out.entities.splice(i, 1);
+            }
         }
     }
     attachCareerAdvancement(

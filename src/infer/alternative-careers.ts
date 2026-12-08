@@ -11,6 +11,7 @@ import {
 import type { Entry } from "./detect-entries.ts";
 import { CHARACTERISTICS } from "./entry-types.ts";
 import { FUNCTION_WORDS, titleCase } from "./names.ts";
+import { inlineGrantFields, startingGrants } from "./origin-paths.ts";
 import type { OriginStepDef } from "./targets.ts";
 
 /**
@@ -25,6 +26,8 @@ export interface AlternativeCareer {
     name: string;
     pageIndex: number;
     description: string;
+    /** What a path taking a career's first rank in its place starts with, in an origin's grants shape. */
+    grants?: JsonObject;
     /** The schema's `careerAdvancement`, `alternativeTo` among it. */
     careerAdvancement: JsonObject;
     /** The tables read into it: no other career's. */
@@ -232,6 +235,28 @@ const REQUIRED_RANK = /^\s*rank\s+\d{1,2}\b/iu;
 /** A rank that replaces another career's ("Replaces Rank 1 Lamplighter"): that career is its host. */
 const REPLACES = /\breplac/iu;
 
+/**
+ * A path taking a career's first rank in its place, the career named after
+ * that rank ("… replace the Rank 1 Lamplighter listing", "Replaces Rank 1
+ * Lamplighter") or before it ("Replaces Lamplighter Rank 1"). A text layer
+ * may run the verb into the word before it ("totallyreplace").
+ */
+const FIRST_RANK_THEN_HOST =
+    /[Rr]eplac\p{L}*\s+(?:the\s+)?[Rr]ank\s+1\s+(?<host>\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*)/gu;
+const HOST_THEN_FIRST_RANK =
+    /[Rr]eplac\p{L}*\s+(?![Rr]ank\b)(?<host>\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*)*?)\s+[Rr]ank\s+1\b/gu;
+
+/** The careers a text says a path's first rank replaces, each once, in the order printed. */
+function firstRankReplaced(text: string): string[] {
+    const found = [...text.matchAll(FIRST_RANK_THEN_HOST), ...text.matchAll(HOST_THEN_FIRST_RANK)]
+        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+        .map((m) => (m.groups?.["host"] ?? "").trim());
+    return found.filter((h, i) => h.length > 0 && found.indexOf(h) === i);
+}
+
+/** A label naming a restriction on who may take a path ("Restrictions"). */
+const RESTRICTION_LABEL = /\brestrict/iu;
+
 /** The host text of a path that names no career: open to any. */
 const ANY_CAREER = "Any";
 
@@ -364,7 +389,23 @@ export function readAlternativeCareers(
         // The rank it opens at, or the experience a character must have spent to take it.
         const rank = entry.fields.find(([label]) => RANK_LABEL.test(label) || EXPERIENCE_LABEL.test(label));
         if (named !== undefined && rank !== undefined) {
-            return [{ entry, host: named, rank }];
+            return [{ entry, host: named, rank, starting: false }];
+        }
+        // A path taking a career's first rank in its place ("All Starting
+        // Skills … replace the Rank 1 Lamplighter listing", "Starting Rank:
+        // Rank 1 (Replaces Lamplighter Rank 1 …)") opens at the first rank of
+        // the careers it says it replaces: those are its hosts, before any it
+        // names as required. It prints its career, its rank or its starting grants.
+        const replaced = firstRankReplaced(
+            [...entry.fields.map(([l, v]) => `${l}: ${v}`), entry.body].join("\n"),
+        );
+        const replacing = rank !== undefined && REPLACES.test(rank[1]) ? rank : undefined;
+        if (
+            replaced.length > 0 &&
+            (named !== undefined || replacing !== undefined || inlineGrantFields(entry).length > 0)
+        ) {
+            const host: [string, string] = [named?.[0] ?? "", replaced.join(", ")];
+            return [{ entry, host, rank: replacing ?? (["", ""] as [string, string]), starting: true }];
         }
         // A path whose requirements open on a rank ("Requirements: Rank 4 or
         // more, …"), naming no career it branches from, with its advance
@@ -399,7 +440,7 @@ export function readAlternativeCareers(
                       above[0],
                       /,\s*$/u.test(above[1]) ? `${above[1].trim()} ${entry.heading.text.trim()}` : above[1],
                   ];
-        return [{ entry, host, rank: rankRequired }];
+        return [{ entry, host, rank: rankRequired, starting: false }];
     });
     const index = new Map(entries.map((e, i) => [e, i] as const));
     // Each one's section opens at its title: the largest heading between the
@@ -524,7 +565,7 @@ export function readAlternativeCareers(
             );
         }
     }
-    return found.flatMap(({ entry, host, rank }, k): AlternativeCareer[] => {
+    return found.flatMap(({ entry, host, rank, starting }, k): AlternativeCareer[] => {
         const anchor = anchors[k] ?? entry;
         // Its tables are those nearer its fields than any other path's, by
         // page (a tie goes to the path printed before the table), within a few pages.
@@ -541,7 +582,9 @@ export function readAlternativeCareers(
             RANK_LABEL.test(rank[0]) || REQUIRED_RANK.test(rank[1]) ? /\d+/u.exec(rank[1])?.[0] : undefined;
         // A rank printed below the first ("Rank 0 or higher": from the start of
         // the advance scheme) is the schema's first rank, its numbering's floor.
-        const fromRank = Math.max(FIRST_RANK, Number(printedRank ?? printedRanks[0]?.rank ?? FIRST_RANK));
+        const fromRank = starting
+            ? FIRST_RANK
+            : Math.max(FIRST_RANK, Number(printedRank ?? printedRanks[0]?.rank ?? FIRST_RANK));
         const advances = own
             .filter((t) => t.kind === "advances")
             .flatMap((t) => rankAdvances(t.headers, t.rows, kindOf));
@@ -563,8 +606,30 @@ export function readAlternativeCareers(
             ),
             ...own.filter((t) => t.kind === "characteristics").map((t) => characteristicCosts(t.rows)),
         ) as JsonObject;
+        // A path taking a career's first rank prints its rank titles, or its
+        // starting grants, in its section after its fields.
+        const after = section.slice(section.indexOf(entry));
+        if (starting) {
+            printedRanks.push(
+                ...after
+                    .flatMap((e) => rankLines(`${e.heading.text} ${e.body}`))
+                    .filter((r, i, all) => all.findIndex((o) => o.rank === r.rank) === i)
+                    .filter((r) => !printedRanks.some((o) => o.rank === r.rank)),
+            );
+        }
+        // Its own ranks, else the one it opens at: a path taking only a
+        // career's first rank in its place is that rank, by its name.
+        const career = printedRanks.length > 1;
         const ranks = (
-            printedRanks.length > 0 ? printedRanks : [{ rank: fromRank, title: "", minXp: null }]
+            printedRanks.length > 0 && (career || !starting)
+                ? printedRanks
+                : [
+                      {
+                          rank: fromRank,
+                          title: starting ? nameOf(naming.heading.text) : "",
+                          minXp: starting ? 0 : null,
+                      },
+                  ]
         ).map((r, i) => ({
             ...r,
             rank: Math.max(FIRST_RANK, r.rank),
@@ -573,9 +638,17 @@ export function readAlternativeCareers(
         const hostText = host[1].trim();
         const any = ANY.exec(hostText);
         const except = any?.groups?.["forRest"] ?? any?.groups?.["rest"];
-        const requirementFields = entry.fields.filter(
-            ([label]) => label === host[0] || label === rank[0] || REQUIREMENT_LABEL.test(label),
-        );
+        const requirementFields = [
+            ...entry.fields.filter(
+                ([label]) => label === host[0] || label === rank[0] || REQUIREMENT_LABEL.test(label),
+            ),
+            // Who may not take a path taking a career's first rank: printed anywhere in its section.
+            ...(starting
+                ? section
+                      .flatMap((e) => e.fields.filter(([label]) => RESTRICTION_LABEL.test(label)))
+                      .slice(0, 1)
+                : []),
+        ];
         const requirementsText = requirementFields.map(([l, v]) => `${l.trim()}: ${v.trim()}`).join(" ");
         const others = entry.fields
             .filter(([label]) => REQUIREMENT_LABEL.test(label) && label !== host[0])
@@ -588,6 +661,7 @@ export function readAlternativeCareers(
                 .filter((b, i, all) => b.trim().length > 0 && all.indexOf(b) === i)
                 .join("\n\n"),
             tables: new Set(own),
+            ...(starting ? { grants: startingGrants(after, entry.heading) } : {}),
             careerAdvancement: {
                 characteristicCosts: costs,
                 rank1Advances: [],
@@ -599,13 +673,16 @@ export function readAlternativeCareers(
                     fromRank,
                     // A path printing ranks of its own replaces the career from
                     // the rank it is taken at; else it stands for that one rank.
-                    span: printedRanks.length > 1 ? "career" : "rank",
+                    span: career ? "career" : "rank",
+                    // One taking a career's first rank in its place is taken
+                    // at creation, never later.
+                    ...(starting ? { startingOnly: true } : {}),
                     requirements: requirementsOf(others),
                     requirementsText,
                 },
             },
         };
-        return splitByCareer(record, rank[1]);
+        return starting ? [record] : splitByCareer(record, rank[1]);
     });
 }
 
