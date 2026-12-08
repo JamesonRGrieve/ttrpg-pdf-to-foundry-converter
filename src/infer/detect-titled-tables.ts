@@ -46,6 +46,12 @@ interface TitleHit {
 const CAPTION_GAP = 12;
 /** A caption line within this many caption-sizes below continues the caption. */
 const CAPTION_WRAP_FACTOR = 1.4;
+/**
+ * A caption's wrapped line is set at its size, or near it: a line in its face
+ * set smaller (a table's labels beneath it, on a page read from its image,
+ * where all is one face) is no part of it.
+ */
+const CAPTION_WRAP_SIZE = 0.9;
 
 /**
  * The full caption text: the matching run, the same-style runs that continue
@@ -74,6 +80,7 @@ function captionText(ir: IR, start: IRTextRun): string {
                     sameStyle(r) &&
                     y - r.y > LINE_Y_TOL &&
                     y - r.y <= CAPTION_WRAP_FACTOR * start.size &&
+                    r.size >= CAPTION_WRAP_SIZE * start.size &&
                     Math.abs(r.x - start.x) < CAPTION_GAP,
             )
             .sort((a, b) => a.x - b.x);

@@ -253,6 +253,30 @@ describe("titled tables", () => {
         expect(detectTitledTables(level).map((t) => t.tableTitle)).not.toContain("Lamps");
     });
 
+    it("ends a caption on a page read from its image at the table beneath it, its labels set smaller", () => {
+        const ocr = { font: "ocr" };
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i, ocr),
+        );
+        const ir = irOf([
+            ...prose,
+            run("Table 1-6: Lamp Costs", 60, 700, { ...ocr, size: 13 }),
+            run("Kind", 60, 688, { ...ocr, weight: "bold" }),
+            run("Low", 200, 688, { ...ocr, weight: "bold" }),
+            run("High", 300, 688, { ...ocr, weight: "bold" }),
+            run("Wick", 60, 676, ocr),
+            run("100", 200, 676, ocr),
+            run("250", 300, 676, ocr),
+            run("Glow", 60, 664, ocr),
+            run("250", 200, 664, ocr),
+            run("500", 300, 664, ocr),
+        ]);
+        const scanned = { ...ir, pages: ir.pages.map((page) => ({ ...page, hasTextLayer: false })) };
+        const [table] = detectTitledTables(scanned);
+        expect(table?.tableTitle).toBe("Lamp Costs");
+        expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 0)?.text)).toContain("Glow");
+    });
+
     it("finds a caption set in a display face, not one in the body face, and leaves side-margin tabs out", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),
