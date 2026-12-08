@@ -1092,12 +1092,19 @@ function isHeaderRow(row: RawRow, edges: readonly number[]): boolean {
 }
 
 /**
- * A header line's labels: its bold runs. Prose from a neighbouring text column
- * can share the header's baseline; it is not a column label.
+ * A header line's labels: its bold runs, and any run that is a schema field's
+ * name alone ("Advance" on a page read from its image, measured at the body's
+ * weight beside bold labels). Prose from a neighbouring text column can share
+ * the header's baseline; it is not a column label.
  */
 function headerLabels(row: RawRow): RawRow {
-    const bold = row.runs.filter((r) => r.weight === "bold");
-    return { ...row, runs: bold.length > 0 ? bold : plainLabels(row.runs) };
+    const labels = row.runs.filter(
+        (r) => r.weight === "bold" || (r.text.trim() !== "" && headerRole(r.text) !== null),
+    );
+    return {
+        ...row,
+        runs: row.runs.some((r) => r.weight === "bold") ? labels : plainLabels(row.runs),
+    };
 }
 
 /** Share of a plain-set line's labels that must name schema fields for it to be a header. */

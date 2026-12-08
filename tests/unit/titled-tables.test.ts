@@ -331,6 +331,35 @@ describe("titled tables", () => {
         ]);
     });
 
+    it("keeps a header label set in the body weight beside bold ones when it names a field", () => {
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i),
+        );
+        const ir = irOf([
+            ...prose,
+            run("Table 1-9: Lamp Advances", 60, 720, { font: "display" }),
+            run("Advance", 60, 704),
+            run("Cost", 200, 704, bold),
+            run("Type", 300, 704, bold),
+            run("Trimming", 60, 690),
+            run("100", 200, 690),
+            run("Skill", 300, 690),
+            run("Wick Ward", 60, 676),
+            run("200", 200, 676),
+            run("Talent", 300, 676),
+            run("Steady Glow", 60, 662),
+            run("300", 200, 662),
+            run("Talent", 300, 662),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.headers).toEqual(["Advance", "Cost", "Type"]);
+        expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 0)?.text)).toEqual([
+            "Trimming",
+            "Wick Ward",
+            "Steady Glow",
+        ]);
+    });
+
     it("finds a caption set in a display face, not one in the body face, and leaves side-margin tabs out", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),
