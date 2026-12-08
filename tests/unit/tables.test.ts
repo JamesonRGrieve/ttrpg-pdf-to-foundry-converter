@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { detectTables } from "../../src/infer/detect-tables.ts";
+import { detectTables, pageLean } from "../../src/infer/detect-tables.ts";
 import type { IR, IRTextRun } from "../../src/types/ir.ts";
 
 function run(text: string, x: number, y: number, width: number, opts: Partial<IRTextRun> = {}): IRTextRun {
@@ -327,6 +327,48 @@ describe("detectTables", () => {
             "Ag 50, Lamp (Wick)",
         ]);
         expect(texts?.find((r) => r[0] === "Last Light")).toEqual(["Last Light", "300", "Talent", "Ag 60"]);
+    });
+
+    it("reads a table off a page image scanned askew row by row: a row's last cell set lower than its first", () => {
+        // The page leans 1 point in 60: across the table a row falls 6 points, a third of its pitch.
+        const lean = -1 / 60;
+        const at = (x: number, y: number): number => y + lean * x;
+        const lines: IRTextRun[] = [
+            run("Wick", 50, at(50, 600), 30),
+            run("Cost", 150, at(150, 600), 30),
+            run("Type", 250, at(250, 600), 30),
+            run("Needs", 350, at(350, 600), 40),
+        ];
+        (["Trimming", "Snuffing", "Kindling", "Shading", "Glowing"] as const).forEach((name, k) => {
+            const y = 583 - k * 17;
+            lines.push(
+                run(name, 50, at(50, y), 40),
+                run("100", 150, at(150, y), 20),
+                run("Skill", 250, at(250, y), 30),
+                run("Lamp", 350, at(350, y), 30),
+            );
+        });
+        const ir = irOf(lines);
+        const page = ir.pages[0];
+        if (page !== undefined) {
+            page.hasTextLayer = false;
+        }
+        expect(pageLean(ir.runs)).toBeCloseTo(lean, 3);
+        const tables = detectTables(ir);
+        expect(tables).toHaveLength(1);
+        // Each record whole, on its own row.
+        expect(
+            tables[0]?.rows.map((r) => r.cells.map((c) => c.text)).filter((cells) => cells[0] !== "Wick"),
+        ).toEqual(
+            ["Trimming", "Snuffing", "Kindling", "Shading", "Glowing"].map((n) => [
+                n,
+                "100",
+                "Skill",
+                "Lamp",
+            ]),
+        );
+        // Set type does not lean.
+        expect(pageLean([run("Lamp", 50, 500, 30), run("Wick", 150, 500, 30)])).toBe(0);
     });
 
     it("reads a table off a page image whole: a header set in body type, scraps of noise beside its rows", () => {

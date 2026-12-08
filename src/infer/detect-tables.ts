@@ -75,20 +75,64 @@ function mergeFragmentedRuns(runs: IRTextRun[]): IRTextRun[] {
     return merged;
 }
 
+/** Fewest points apart two runs of a line must stand for their baselines to show its lean. */
+const MIN_LEAN_SPAN = 20;
+
+/**
+ * How far a page's lines lean: the points of baseline its runs fall per point
+ * of width, the median over each run and the nearest run to its right on its
+ * line. A page image scanned askew leans; set type does not (0).
+ */
+export function pageLean(runs: readonly IRTextRun[]): number {
+    // Runs in bands of the line tolerance: a run's line-mates lie in its band or the two beside it.
+    const bands = new Map<number, IRTextRun[]>();
+    for (const r of runs) {
+        const k = Math.floor(r.y / Y_TOLERANCE);
+        bands.set(k, [...(bands.get(k) ?? []), r]);
+    }
+    const slopes: number[] = [];
+    for (const r of runs) {
+        const k = Math.floor(r.y / Y_TOLERANCE);
+        let next: IRTextRun | undefined;
+        for (const o of [...(bands.get(k - 1) ?? []), ...(bands.get(k) ?? []), ...(bands.get(k + 1) ?? [])]) {
+            if (
+                o.x - r.x >= MIN_LEAN_SPAN &&
+                Math.abs(o.y - r.y) < Y_TOLERANCE &&
+                (next === undefined || o.x < next.x)
+            ) {
+                next = o;
+            }
+        }
+        if (next !== undefined) {
+            slopes.push((next.y - r.y) / (next.x - r.x));
+        }
+    }
+    slopes.sort((a, b) => a - b);
+    return slopes.length === 0 ? 0 : (slopes[Math.floor(slopes.length / 2)] ?? 0);
+}
+
 function groupRunsIntoRows(runs: IRTextRun[]): RawRow[] {
-    const rows: RawRow[] = [];
+    const rows: (RawRow & { level: number })[] = [];
     // Whitespace-only runs (inter-cell padding) carry no layout and would bridge columns.
-    const sorted = runs
-        .filter((r) => r.text.trim().length > 0)
-        .sort((a, b) => (a.pageIndex !== b.pageIndex ? a.pageIndex - b.pageIndex : b.y - a.y));
+    const kept = runs.filter((r) => r.text.trim().length > 0);
+    // A row's cells share a baseline once the page's lean is taken out: on a
+    // page image scanned askew, a row's last cell sits a line's fraction lower than its first.
+    const lean = new Map<number, number>();
+    for (const pageIndex of new Set(kept.map((r) => r.pageIndex))) {
+        lean.set(pageIndex, pageLean(kept.filter((r) => r.pageIndex === pageIndex)));
+    }
+    const level = (r: IRTextRun): number => r.y - (lean.get(r.pageIndex) ?? 0) * r.x;
+    const sorted = kept.sort((a, b) =>
+        a.pageIndex !== b.pageIndex ? a.pageIndex - b.pageIndex : level(b) - level(a),
+    );
     for (const run of sorted) {
         const existing = rows.find(
-            (r) => r.pageIndex === run.pageIndex && Math.abs(r.y - run.y) < Y_TOLERANCE,
+            (r) => r.pageIndex === run.pageIndex && Math.abs(r.level - level(run)) < Y_TOLERANCE,
         );
         if (existing) {
             existing.runs.push(run);
         } else {
-            rows.push({ pageIndex: run.pageIndex, y: run.y, runs: [run] });
+            rows.push({ pageIndex: run.pageIndex, y: run.y, level: level(run), runs: [run] });
         }
     }
     for (const row of rows) {
