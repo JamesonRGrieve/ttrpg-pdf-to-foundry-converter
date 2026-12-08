@@ -277,6 +277,31 @@ describe("titled tables", () => {
         expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 0)?.text)).toContain("Glow");
     });
 
+    it("names the first section from a line alone between caption and header, unbolded, a speck far out on it", () => {
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i),
+        );
+        const ir = irOf([
+            ...prose,
+            run("Table 1-7: Lamps", 60, 720, { font: "display" }),
+            run("Oil", 60, 704, { width: 15 }),
+            run("Lamps", 80, 704, { width: 30 }),
+            run("ya", 540, 704, { width: 10 }),
+            run("NAME", 60, 690, bold),
+            run("CLASS", 200, 690, bold),
+            run("DAM", 300, 690, bold),
+            run("Rushlight", 60, 676),
+            run("Basic", 200, 676),
+            run("1d10 E", 300, 676),
+            run("Glim", 60, 662),
+            run("Pistol", 200, 662),
+            run("1d5 E", 300, 662),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.tableTitle).toBe("Lamps");
+        expect(table?.rows[0]).toMatchObject({ isSectionHeader: true, sectionName: "Oil Lamps" });
+    });
+
     it("finds a caption set in a display face, not one in the body face, and leaves side-margin tabs out", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),

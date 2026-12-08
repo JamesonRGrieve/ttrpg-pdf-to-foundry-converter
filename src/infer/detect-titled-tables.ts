@@ -1423,17 +1423,30 @@ function readTable(tableRuns: IRTextRun[], title: TitleHit): TitledTable | null 
 
 /** Most header sizes a section row set above the header sits above it: ordinary leading. */
 const LEAD_SECTION_FACTOR = 1.8;
+/** Widest gap, in header sizes, between the words of a section row set above the header. */
+const LEAD_WORD_GAP = 3;
 
 /**
  * A section row set directly above a table's header, between it and the
- * caption ("Las Weapons" over "Name Class Range …"): one bold run of words
- * naming no column, starting where the header's first label starts. Its
- * text, or null.
+ * caption ("Las Weapons" over "Name Class Range …"): one run of words, bold
+ * or alone between caption and header, naming no column, starting where the
+ * header's first label starts. Its text, or null.
  */
 export function leadSection(lines: readonly RawRow[], header: RawRow): string | null {
     const start = lines.findIndex((line, i) => isHeaderRow(line, cellEdges(lines.slice(i + 1))));
     const above = lines[start - 1];
-    const runs = above?.runs.filter((r) => r.text.trim().length > 0) ?? [];
+    const size = Math.max(...header.runs.map((r) => r.size));
+    // The row's words run on from its first; a speck set far out on its line is no part of it.
+    const runs: IRTextRun[] = [];
+    for (const r of [...(above?.runs ?? [])]
+        .filter((r) => r.text.trim().length > 0)
+        .sort((a, b) => a.x - b.x)) {
+        const last = runs.at(-1);
+        if (last !== undefined && r.x - (last.x + last.width) > LEAD_WORD_GAP * size) {
+            break;
+        }
+        runs.push(r);
+    }
     const firstLabel = header.runs
         .filter((r) => r.text.trim().length > 0)
         .reduce<IRTextRun | null>((a, r) => (a === null || r.x < a.x ? r : a), null);
@@ -1442,11 +1455,12 @@ export function leadSection(lines: readonly RawRow[], header: RawRow): string | 
         .join(" ")
         .replace(/\s+/gu, " ")
         .trim();
-    const size = Math.max(...header.runs.map((r) => r.size));
+    // Bold sets it apart; alone between the caption and the header it is apart
+    // already (a page read from its image may measure it at the body's weight).
     return above === undefined ||
         firstLabel === null ||
         runs.length === 0 ||
-        !runs.every((r) => r.weight === "bold") ||
+        !(runs.every((r) => r.weight === "bold") || start === 1) ||
         !/^\p{L}[\p{L}\s'’-]*$/u.test(text) ||
         headerRole(text) !== null ||
         Math.abs(Math.min(...runs.map((r) => r.x)) - firstLabel.x) > COLUMN_EDGE_TOLERANCE ||
