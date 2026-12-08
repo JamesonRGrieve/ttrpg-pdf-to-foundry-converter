@@ -576,6 +576,28 @@ describe("a career's advancement tables", () => {
         expect(
             rankAdvances(["Advance", "Cost", "Type"], [["Steady Glow\u2021", "300", "Talent"]], kindOf),
         ).toEqual([{ name: "Steady Glow", cost: 300, type: "talent", prerequisites: [] }]);
+        // A type set before its cost, under a header naming the cost first, a column between them empty.
+        expect(
+            rankAdvances(
+                ["Advance", "Cost", "Type", "Prerequisites"],
+                [
+                    ["", "Trimming", "Skill", "", "100"],
+                    ["", "Trimming +10", "Skill", "", "200", "Trimming"],
+                    ["", "Wick Ward", "Talent", "", "300"],
+                ],
+                kindOf,
+            ).map((a) => [
+                a["name"],
+                a["level"],
+                a["cost"],
+                a["type"],
+                (a["prerequisites"] as unknown[]).length,
+            ]),
+        ).toEqual([
+            ["Trimming", undefined, 100, "skill", 0],
+            ["Trimming", 2, 200, "skill", 1],
+            ["Wick Ward", undefined, 300, "talent", 0],
+        ]);
         // A figure split over two cells in two faces; a cost set as a word.
         expect(
             rankAdvances(

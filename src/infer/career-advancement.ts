@@ -536,6 +536,9 @@ const SKILL_RANK_STEP = 10;
 /** A type cell: the type's word, or its initial ("S", "T"), then any prerequisites. */
 const TYPE = /^(skill|talent|S|T)(?=\s|$)\s*(.*)$/isu;
 
+/** A cell holding an advance's type and nothing else. */
+const BARE_TYPE = /^(?:skill|talent|S|T)$/iu;
+
 /** A name and its cost read as one cell ("Awareness 100"), perhaps with running text after. */
 const NAME_COST = /^(.*?\S)\s+(\d[\d,]*)(?:\s+\p{Ll}.*)?$/u;
 
@@ -610,8 +613,13 @@ export function rankAdvances(
         const costAt = row.findIndex(
             (c, i) => i > 0 && (COST.test(c) || COST_WORD.test(c)) && row.slice(0, i).some((n) => n !== ""),
         );
-        const before = row.slice(0, Math.max(costAt, 0)).filter((c) => c !== "");
-        const typeAt = row.findIndex((c, i) => i > costAt && c !== "");
+        const after = row.findIndex((c, i) => i > costAt && c !== "");
+        // A type set before the cost ("Lamp Lore | Skill | 100", its header
+        // naming the cost first or not): the name is the cell before it.
+        const prior = row.slice(0, Math.max(costAt, 0)).findLastIndex((c) => c !== "");
+        const typeFirst = prior >= 1 && BARE_TYPE.test(row[prior] ?? "") && !TYPE.test(row[after] ?? "");
+        const before = row.slice(0, Math.max(typeFirst ? prior : costAt, 0)).filter((c) => c !== "");
+        const typeAt = typeFirst ? prior : after;
         // A kind of skill or talent ("Paragon Talent", "Mastered Skill") is a skill or talent.
         const typed = TYPE.exec((row[typeAt] ?? "").replace(/^\p{Lu}\p{Ll}+\s+(?=(?:skill|talent)\b)/iu, ""));
         const initial = typed?.[1];
@@ -666,7 +674,7 @@ export function rankAdvances(
             advance["specialization"] = special[2].trim();
         }
         advance["name"] = type === "skill" ? loreKindFirst(name) : name;
-        const printed = [typed?.[2] ?? "", ...row.slice(typeAt + 1)].join(" ").trim();
+        const printed = [typed?.[2] ?? "", ...row.slice((typeFirst ? costAt : typeAt) + 1)].join(" ").trim();
         advance["prerequisites"] = advancePrerequisites(printed, kindOf);
         out.push(advance);
     }
