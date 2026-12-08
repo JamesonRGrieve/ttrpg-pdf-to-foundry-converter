@@ -576,6 +576,23 @@ describe("a career's advancement tables", () => {
         expect(
             rankAdvances(["Advance", "Cost", "Type"], [["Steady Glow\u2021", "300", "Talent"]], kindOf),
         ).toEqual([{ name: "Steady Glow", cost: 300, type: "talent", prerequisites: [] }]);
+        // A figure split over two cells in two faces; a cost set as a word.
+        expect(
+            rankAdvances(
+                ["Advance", "Cost", "Type"],
+                [
+                    ["Quick Wick", "1", "00", "Talent"],
+                    ["Gift of Oil", "Free", "Talent"],
+                    ["Oiled Skin", "Special", "Talent"],
+                    ["Wick Ward", "Lamp", "Talent"],
+                ],
+                kindOf,
+            ).map((a) => [a["name"], a["cost"]]),
+        ).toEqual([
+            ["Quick Wick", 100],
+            ["Gift of Oil", 0],
+            ["Oiled Skin", 0],
+        ]);
         // A note merged after the name, and a mark misread as a currency sign, are no part of it.
         expect(
             rankAdvances(

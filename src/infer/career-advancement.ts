@@ -512,6 +512,9 @@ const ADVANCES_HEADING = /\badvances?\s*$/iu;
 /** A cost: a figure, perhaps a negative one (an advance that pays back, "–100"). */
 const COST = /^[-–−]?\d[\d,]*$/u;
 
+/** A cost set as a word, not a figure: an advance taken for nothing (Free), or on terms its text gives (Special). */
+const COST_WORD = /^(?:free|special)$/iu;
+
 /** Marks a table sets after a name to refer to a note (dagger, double dagger, asterisk, section). */
 const REFERENCE_MARKS = /[\u2020\u2021*\u00a7\u00b6]+/gu;
 
@@ -557,6 +560,26 @@ function splitNameCost(row: readonly string[]): string[] {
         : [...row.slice(0, at), m[1], m[2], ...row.slice(at + 1)];
 }
 
+/**
+ * A figure split over two cells, its digits read in two faces ("1" | "00"):
+ * no figure opens on a nought, so digits opening on one are the tail of the
+ * figure before them.
+ */
+function joinFigureTails(row: readonly string[]): string[] {
+    const out = [...row];
+    let last = -1;
+    for (let i = 0; i < out.length; i++) {
+        const cell = out[i] ?? "";
+        if (last >= 0 && /^0\d+$/u.test(cell) && /^\d[\d,]*$/u.test(out[last] ?? "")) {
+            out[last] = `${out[last] ?? ""}${cell}`;
+            out[i] = "";
+        } else if (cell !== "") {
+            last = i;
+        }
+    }
+    return out;
+}
+
 /** Lower-case words of running text a name cell took in before the name. */
 const LEADING_PROSE = /^(?:\p{Ll}\S*\s+)+(?=[\p{Lu}\p{N}])/u;
 
@@ -578,12 +601,14 @@ export function rankAdvances(
     for (const raw of rows) {
         // A figure the text layer split ("1 00") is one figure.
         const row = splitNameCost(
-            raw
-                .map((c) => c.replace(/\s+/gu, " ").trim())
-                .map((c) => (/^\d[\d, ]*\d$/u.test(c) ? c.replace(/ /gu, "") : c)),
+            joinFigureTails(
+                raw
+                    .map((c) => c.replace(/\s+/gu, " ").trim())
+                    .map((c) => (/^\d[\d, ]*\d$/u.test(c) ? c.replace(/ /gu, "") : c)),
+            ),
         );
         const costAt = row.findIndex(
-            (c, i) => i > 0 && COST.test(c) && row.slice(0, i).some((n) => n !== ""),
+            (c, i) => i > 0 && (COST.test(c) || COST_WORD.test(c)) && row.slice(0, i).some((n) => n !== ""),
         );
         const before = row.slice(0, Math.max(costAt, 0)).filter((c) => c !== "");
         const typeAt = row.findIndex((c, i) => i > costAt && c !== "");
@@ -595,7 +620,9 @@ export function rankAdvances(
             continue;
         }
         const type = /^s/iu.test(initial) ? "skill" : "talent";
-        const cost = Number((row[costAt] ?? "").replace(/,/gu, "").replace(/^[–−]/u, "-"));
+        const cost = COST_WORD.test(row[costAt] ?? "")
+            ? 0
+            : Number((row[costAt] ?? "").replace(/,/gu, "").replace(/^[–−]/u, "-"));
         // A note set after a name (a sentence of its own, "Each may be
         // taken twice at this rank.") is no part of it.
         const note = NAME_THEN_NOTE.exec(name);
