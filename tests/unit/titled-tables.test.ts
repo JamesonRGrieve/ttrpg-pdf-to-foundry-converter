@@ -331,7 +331,7 @@ describe("titled tables", () => {
         ]);
     });
 
-    it("keeps a header label set in the body weight beside bold ones when it names a field", () => {
+    it("keeps a field's name set in the body weight just before bold header labels, not one beyond them", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),
         );
@@ -341,6 +341,8 @@ describe("titled tables", () => {
             run("Advance", 60, 704),
             run("Cost", 200, 704, bold),
             run("Type", 300, 704, bold),
+            // A table set beside this one: its field names are none of this header's.
+            run("Armour", 480, 704),
             run("Trimming", 60, 690),
             run("100", 200, 690),
             run("Skill", 300, 690),

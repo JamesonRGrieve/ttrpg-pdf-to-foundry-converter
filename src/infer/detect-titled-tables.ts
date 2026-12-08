@@ -1092,18 +1092,33 @@ function isHeaderRow(row: RawRow, edges: readonly number[]): boolean {
 }
 
 /**
- * A header line's labels: its bold runs, and any run that is a schema field's
- * name alone ("Advance" on a page read from its image, measured at the body's
- * weight beside bold labels). Prose from a neighbouring text column can share
- * the header's baseline; it is not a column label.
+ * A header line's labels: its bold runs, and a schema field's name alone set
+ * just before them ("Advance" on a page read from its image, measured at the
+ * body's weight). Prose from a neighbouring text column can share the
+ * header's baseline; it is not a column label.
  */
 function headerLabels(row: RawRow): RawRow {
-    const labels = row.runs.filter(
-        (r) => r.weight === "bold" || (r.text.trim() !== "" && headerRole(r.text) !== null),
-    );
+    const bold = row.runs.filter((r) => r.weight === "bold");
+    if (bold.length === 0) {
+        return { ...row, runs: plainLabels(row.runs) };
+    }
+    // The first label may measure plain: a field's name set before the bold
+    // labels with nothing between. One set after them, or further out, belongs
+    // to a table set beside this one.
+    const first = Math.min(...bold.filter((r) => r.text.trim() !== "").map((r) => r.x));
+    const lead = !Number.isFinite(first)
+        ? undefined
+        : row.runs.find(
+              (r) =>
+                  r.weight !== "bold" &&
+                  r.text.trim() !== "" &&
+                  headerRole(r.text) !== null &&
+                  r.x + r.width <= first &&
+                  !row.runs.some((o) => o !== r && o.text.trim() !== "" && o.x > r.x && o.x < first),
+          );
     return {
         ...row,
-        runs: row.runs.some((r) => r.weight === "bold") ? labels : plainLabels(row.runs),
+        runs: lead === undefined ? bold : row.runs.filter((r) => r === lead || r.weight === "bold"),
     };
 }
 
