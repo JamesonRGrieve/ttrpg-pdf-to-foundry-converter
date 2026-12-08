@@ -2,6 +2,7 @@
 import type { Entity, JsonObject, JsonValue } from "../types/entity.ts";
 import type { IR, IRTextRun } from "../types/ir.ts";
 import { groupByBaseline } from "../util/baselines.ts";
+import { TIERS } from "./cost-tiers.ts";
 import { CHARACTERISTICS } from "./entry-types.ts";
 import { titleCase } from "./names.ts";
 import { loreKindFirst } from "./npc-skills.ts";
@@ -18,8 +19,7 @@ import { loreKindFirst } from "./npc-skills.ts";
 
 const nameKey = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-/** The schema's characteristic advance tiers, in order. */
-export const TIERS = ["simple", "intermediate", "trained", "expert"] as const;
+export { TIERS };
 
 /** Type sizes above a table its heading may sit. */
 const HEADING_REACH = 4;

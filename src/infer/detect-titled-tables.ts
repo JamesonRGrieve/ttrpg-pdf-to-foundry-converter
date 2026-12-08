@@ -8,6 +8,7 @@ import { inMarginBand, inSideMargin, type MarginBands, marginBandsOf } from "../
 import { percentile } from "../util/stats.ts";
 import { NOTE_MARKERS, reprintedLetters, wordBreakBetween } from "../util/text.ts";
 import { headerRole, isAdvanceList, mergedHeaderRoles, normalizeHeader } from "./columns.ts";
+import { TIERS } from "./cost-tiers.ts";
 import { restoreWordSpaces } from "./names.ts";
 import { mergeContinuationRows } from "./row-merge.ts";
 import type { DetectedTable, TableCell, TableRow, TitledTable } from "./types.ts";
@@ -1105,13 +1106,17 @@ const PLAIN_HEADER_ROLE_SHARE = 0.75;
 /**
  * A header set in the body weight, not bold: a line in one face, of at least
  * MIN_ANCHOR_ROLES labels, nearly all naming schema fields ("Name", "Class",
- * "Range", "RoF", "Dmg", "Pen", …) — a record's values never do. Otherwise
- * none.
+ * "Range", "RoF", "Dmg", "Pen", …, or a cost tier) — a record's values never
+ * do. Otherwise none.
  */
 function plainLabels(runs: readonly IRTextRun[]): IRTextRun[] {
     const labels = runs.filter((r) => r.text.trim().length > 0);
     const faces = new Set(labels.map((r) => `${r.font}|${r.weight}|${r.size}`));
-    const named = labels.filter((r) => headerRole(r.text) !== null || mergedHeaderRoles(r.text) !== null);
+    // A cost table's tiers ("Simple", "Expert") name its columns too.
+    const tier = (text: string): boolean => (TIERS as readonly string[]).includes(text.trim().toLowerCase());
+    const named = labels.filter(
+        (r) => headerRole(r.text) !== null || mergedHeaderRoles(r.text) !== null || tier(r.text),
+    );
     return faces.size === 1 &&
         named.length >= MIN_ANCHOR_ROLES &&
         named.length >= PLAIN_HEADER_ROLE_SHARE * labels.length

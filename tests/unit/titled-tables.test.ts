@@ -302,6 +302,35 @@ describe("titled tables", () => {
         expect(table?.rows[0]).toMatchObject({ isSectionHeader: true, sectionName: "Oil Lamps" });
     });
 
+    it("reads an unbolded header naming a cost table's tiers on a page read from its image", () => {
+        const ocr = { font: "ocr" };
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i, ocr),
+        );
+        const header = ["Characteristic", "Simple", "Intermediate", "Trained", "Expert"].map((t, i) =>
+            run(t, 60 + 90 * i, 688, ocr),
+        );
+        const rows = [
+            ["Wick", "100", "250", "500", "750"],
+            ["Glow", "250", "500", "750", "1,000"],
+            ["Oil", "100", "250", "500", "750"],
+        ].flatMap((cells, r) => cells.map((t, i) => run(t, 60 + 90 * i, 674 - 14 * r, ocr)));
+        const ir = irOf([
+            ...prose,
+            run("Table 1-8: Lamp Costs", 60, 704, { ...ocr, size: 13 }),
+            ...header,
+            ...rows,
+        ]);
+        const scanned = { ...ir, pages: ir.pages.map((page) => ({ ...page, hasTextLayer: false })) };
+        const [table] = detectTitledTables(scanned);
+        expect(table?.headers).toEqual(["Characteristic", "Simple", "Intermediate", "Trained", "Expert"]);
+        expect(table?.rows.map((r) => r.cells.find((c) => c.colIndex === 0)?.text)).toEqual([
+            "Wick",
+            "Glow",
+            "Oil",
+        ]);
+    });
+
     it("finds a caption set in a display face, not one in the body face, and leaves side-margin tabs out", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),
