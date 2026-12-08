@@ -276,6 +276,111 @@ describe("detectTables", () => {
         ]);
     });
 
+    it("reads on past rows set centred beside cells of two lines, each line to the row it stands nearer", () => {
+        const bold = { weight: "bold" as const };
+        const lines: IRTextRun[] = [
+            run("Wick", 50, 600, 30, bold),
+            run("Cost", 150, 600, 30, bold),
+            run("Type", 250, 600, 30, bold),
+            run("Needs", 350, 600, 40, bold),
+        ];
+        (["Trimming", "Snuffing", "Kindling", "Shading"] as const).forEach((name, k) => {
+            const y = 585 - k * 15;
+            lines.push(
+                run(name, 50, y, 40),
+                run("100", 150, y, 20),
+                run("Skill", 250, y, 30),
+                run("-", 350, y, 5),
+            );
+        });
+        // Each row's needs wrap over two lines set about it, the first above it;
+        // the reader split the second line of one into two runs.
+        lines.push(
+            run("Ag 40, Lamp", 350, 525, 50),
+            run("Glowing", 50, 520, 40),
+            run("200", 150, 520, 20),
+            run("Talent", 250, 520, 30),
+            run("and/or Lamp", 350, 514, 40),
+            run("(Oil)", 395, 514, 20),
+            run("Ag 50, Lamp", 350, 497, 50),
+            run("Warding", 50, 492, 40),
+            run("200", 150, 492, 20),
+            run("Talent", 250, 492, 30),
+            run("(Wick)", 350, 486, 30),
+            run("Last Light", 50, 466, 40),
+            run("300", 150, 466, 20),
+            run("Talent", 250, 466, 30),
+            run("Ag 60", 350, 466, 30),
+        );
+        const found = detectTables(irOf(lines)).find((t) => t.headers.join("|") === "Wick|Cost|Type|Needs");
+        const texts = found?.rows.map((r) => r.cells.map((c) => c.text));
+        expect(texts?.find((r) => r[0] === "Glowing")).toEqual([
+            "Glowing",
+            "200",
+            "Talent",
+            "Ag 40, Lamp and/or Lamp (Oil)",
+        ]);
+        expect(texts?.find((r) => r[0] === "Warding")).toEqual([
+            "Warding",
+            "200",
+            "Talent",
+            "Ag 50, Lamp (Wick)",
+        ]);
+        expect(texts?.find((r) => r[0] === "Last Light")).toEqual(["Last Light", "300", "Talent", "Ag 60"]);
+    });
+
+    it("reads a table off a page image whole: a header set in body type, scraps of noise beside its rows", () => {
+        const lines: IRTextRun[] = [
+            run("Wick", 50, 600, 30),
+            run("Cost", 150, 600, 30),
+            run("Type", 250, 600, 30),
+            run("Needs", 350, 600, 40),
+        ];
+        (["Trimming", "Snuffing", "Kindling", "Shading"] as const).forEach((name, k) => {
+            const y = 585 - k * 15;
+            lines.push(run(name, 50, y, 40), run("100", 150, y, 20), run("Skill", 250, y, 30));
+        });
+        lines.push(run("[i", 540, 548, 8, { size: 7 }));
+        lines.push(
+            run("Glowing", 50, 520, 40),
+            run("200", 150, 520, 20),
+            run("Talent", 250, 520, 30),
+            run("Ag 40, Lamp", 350, 520, 50),
+            run("and/or Lamp", 350, 511, 40),
+            run("(Oil)", 395, 511, 20),
+            run("L", 560, 511, 5),
+            run("Warding", 50, 496, 40),
+            run("200", 150, 496, 20),
+            run("Talent", 250, 496, 30),
+            // Past the last record, scraps and prose beside the table are no part of it.
+            run("Re", 540, 480, 10),
+            run("a lamp burns low", 80, 465, 80),
+        );
+        const ir = irOf(lines);
+        const page = ir.pages[0];
+        if (page !== undefined) {
+            page.hasTextLayer = false;
+        }
+        const records = detectTables(ir)
+            .flatMap((t) => t.rows)
+            .map((r) => r.cells.map((c) => c.text));
+        expect(records.find((r) => r[0] === "Glowing")).toEqual([
+            "Glowing",
+            "200",
+            "Talent",
+            "Ag 40, Lamp and/or Lamp (Oil)",
+        ]);
+        expect(records.find((r) => r[0] === "Warding")).toEqual(["Warding", "200", "Talent"]);
+        expect(records.some((r) => r.some((c) => /Re|lamp burns/u.test(c)))).toBe(false);
+        expect(
+            detectTables(ir).some(
+                (t) =>
+                    t.rows.some((r) => r.cells[0]?.text === "Trimming") &&
+                    t.rows.some((r) => r.cells[0]?.text === "Warding"),
+            ),
+        ).toBe(true);
+    });
+
     it("joins a row the layout splits over lines set closer than its rows", () => {
         const bold = { weight: "bold" as const };
         const lines: IRTextRun[] = [

@@ -147,6 +147,49 @@ function detectColumnEdges(rows: RawRow[]): ColumnEdge[] {
     return [...found.entries()].map(([x, count]) => ({ x, count })).sort((a, b) => a.x - b.x);
 }
 
+/** Most words a heading cell of a table holds. */
+const MAX_HEADING_WORDS = 3;
+
+/**
+ * Whether a table's first row heads it by what it holds, where its type did
+ * not set it apart: a short name in each cell and no figure, over records
+ * that hold bare figures ("Cost" over "100").
+ */
+function headsByContent(rows: readonly TableRow[]): boolean {
+    const [first, ...rest] = rows;
+    if (
+        first === undefined ||
+        first.cells.length < MIN_COLUMNS - 1 ||
+        first.cells.some((c) => /\d/u.test(c.text) || c.text.trim().split(/\s+/u).length > MAX_HEADING_WORDS)
+    ) {
+        return false;
+    }
+    return rest.some((r) => r.cells.some((c) => FIGURE_CELL.test(c.text)));
+}
+
+/** Widest gap, in type sizes, between runs of a line that still read as one phrase. */
+const PHRASE_GAP = 1.5;
+
+/** Whether a line's runs follow each other at a word's gap: one phrase the reader split. */
+function onePhrase(runs: readonly IRTextRun[]): boolean {
+    const sorted = [...runs].sort((a, b) => a.x - b.x);
+    return sorted.every((r, k) => {
+        const prev = sorted[k - 1];
+        return prev === undefined || r.x - (prev.x + prev.width) <= PHRASE_GAP * r.size;
+    });
+}
+
+/** The column whose edge a run starts nearest. */
+function nearestColumn(run: IRTextRun, columns: readonly ColumnEdge[]): number {
+    let best = 0;
+    columns.forEach((c, i) => {
+        if (Math.abs(run.x - c.x) < Math.abs(run.x - (columns[best]?.x ?? Number.POSITIVE_INFINITY))) {
+            best = i;
+        }
+    });
+    return best;
+}
+
 function assignRunsToColumns(runs: IRTextRun[], columns: ColumnEdge[]): TableCell[] {
     const cells: TableCell[] = [];
     const nearest = (run: IRTextRun, allowed: (column: ColumnEdge) => boolean): number => {
@@ -280,12 +323,14 @@ export function detectTables(ir: IR): DetectedTable[] {
         const rowAt = new Map<TableRow, number>();
         /** Where the table's last line (its header, or a row) stands. */
         let lastY: number | null = null;
-        const joinWrapped = (into: TableRow | null): void => {
+        const joinWrapped = (into: TableRow | null, intoY = Number.NaN): void => {
             for (const w of wrapped) {
                 // A line wrapped from a cell its row leaves empty is that row's
-                // (a row set beside its cell's lines); any other continues the row above.
+                // (a row set beside its cell's lines), unless it stands nearer
+                // the row above, which it then ends; any other continues the row above.
                 const empty = into !== null && !into.cells.some((c) => c.colIndex === w.cell.colIndex);
-                const target = empty ? into : (lastRow?.row ?? null);
+                const nearerAbove = lastRow !== null && lastRow.y - w.y < w.y - intoY;
+                const target = empty && !nearerAbove ? into : (lastRow?.row ?? null);
                 if (target === null) {
                     continue;
                 }
@@ -301,34 +346,88 @@ export function detectTables(ir: IR): DetectedTable[] {
         };
         for (const [i, row] of sorted.entries()) {
             const cells = assignRunsToColumns(row.runs, columns);
+            // On a page read from its picture, scraps of a few characters off
+            // every column's edge are noise from the art beside the table.
+            const scrap = (r: IRTextRun): boolean =>
+                measured &&
+                r.text.trim().length <= MAX_MARGIN_SCRAP &&
+                columns.every((c) => Math.abs(r.x - c.x) > X_TOLERANCE);
+            const kept = row.runs.some((r) => !scrap(r)) ? row.runs.filter((r) => !scrap(r)) : row.runs;
+            const keptCells = kept === row.runs ? cells : assignRunsToColumns(kept, columns);
             // A cell's text wrapped onto a line of its own: one cell, set on a
             // column's edge in the face of the table's cells, within a line or
             // two of the table's last row (or its header).
-            const only = cells[0];
-            const run = row.runs[0];
+            const run = [...kept].sort((a, b) => a.x - b.x)[0];
+            // One cell; or a phrase the reader split, kept in the cell of its first run.
+            const only =
+                keptCells.length === 1
+                    ? keptCells[0]
+                    : keptCells.find(
+                          (c) => c.colIndex === (run === undefined ? -1 : nearestColumn(run, columns)),
+                      );
             const bodyFonts = new Set(tableRuns.filter((r) => r.weight !== "bold").map((r) => r.font));
             if (
                 tableStart !== -1 &&
                 // Lines of noise on a page read from its picture can pass for
                 // wrapped cells; there only a table with a header row has them.
-                (headerRow !== null || !measured) &&
+                (headerRow !== null || !measured || headsByContent(tableRows)) &&
                 lastY !== null &&
-                cells.length === 1 &&
+                (keptCells.length === 1 || onePhrase(kept)) &&
                 only !== undefined &&
                 run !== undefined &&
                 // Before any row, a line no larger than the header's and not set as it is.
                 (bodyFonts.size > 0
-                    ? row.runs.every((r) => bodyFonts.has(r.font))
-                    : row.runs.every(
-                          (r) => r.weight !== "bold" && tableRuns.every((h) => r.size <= h.size),
-                      )) &&
-                row.runs.every(
+                    ? kept.every((r) => bodyFonts.has(r.font))
+                    : kept.every((r) => r.weight !== "bold" && tableRuns.every((h) => r.size <= h.size))) &&
+                // On the cell's column edge: each run, or a phrase's first.
+                (onePhrase(kept) ? [run] : kept).every(
                     (r) => Math.abs(r.x - (columns[only.colIndex]?.x ?? Number.NaN)) <= X_TOLERANCE,
                 ) &&
-                lastY - row.y <= WRAP_LINES * run.size
+                // Near the table's last row; or the first line of a cell set
+                // centred beside the row under it, which follows within as
+                // much and leaves that cell's column empty.
+                (lastY - row.y <= WRAP_LINES * run.size ||
+                    sorted.slice(i + 1, i + 1 + WRAP_LINES).some((n) => {
+                        const nextCells = assignRunsToColumns(n.runs, columns);
+                        return (
+                            row.y - n.y <= WRAP_LINES * run.size &&
+                            nextCells.length >= MIN_COLUMNS - 1 &&
+                            !nextCells.some((c) => c.colIndex === only.colIndex)
+                        );
+                    }))
             ) {
-                wrapped.push({ y: row.y, cell: only });
+                wrapped.push({
+                    y: row.y,
+                    cell:
+                        keptCells.length === 1
+                            ? only
+                            : {
+                                  ...only,
+                                  text: [...kept]
+                                      .sort((a, b) => a.x - b.x)
+                                      .map((r) => r.text)
+                                      .join(" "),
+                              },
+                });
                 tableRuns.push(...row.runs);
+                continue;
+            }
+
+            // A line of nothing but such scraps, set between two records,
+            // neither joins the table nor ends it.
+            // Set between two records: one follows within two lines.
+            if (
+                tableStart !== -1 &&
+                lastY !== null &&
+                row.runs.every(scrap) &&
+                sorted
+                    .slice(i + 1, i + 1 + WRAP_LINES)
+                    .some(
+                        (n) =>
+                            row.y - n.y <= WRAP_LINES * (run?.size ?? 0) &&
+                            assignRunsToColumns(n.runs, columns).length >= MIN_COLUMNS - 1,
+                    )
+            ) {
                 continue;
             }
 
@@ -395,7 +494,7 @@ export function detectTables(ir: IR): DetectedTable[] {
                     };
                     tableRows.push(record);
                     rowAt.set(record, row.y);
-                    joinWrapped(record);
+                    joinWrapped(record, row.y);
                     lastRow = { y: row.y, row: record };
                     lastY = row.y;
                 }
