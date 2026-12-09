@@ -575,6 +575,21 @@ describe("row merging", () => {
         ]);
     });
 
+    it("keeps a one-line row whose name ends on a connecting word apart when its values are whole", () => {
+        const rows = [
+            textLine(100, ["Wade In", "Full", "3", "Yes"]),
+            textLine(90, ["Lie Low", "Half", "1", "No"]),
+            textLine(80, ["Glow On", "Full", "2", "Yes"]),
+            textLine(70, ["Trim Wick", "Free", "1", "No"]),
+        ];
+        expect(mergeContinuationRows(rows, shape).map((r) => shape.cells(r)[0])).toEqual([
+            "Wade In",
+            "Lie Low",
+            "Glow On",
+            "Trim Wick",
+        ]);
+    });
+
     it("keeps a full record whose value is printed in lower case apart from the row above", () => {
         const rows = [
             textLine(100, ["Hush", "Agility", "Reed", "93"]),

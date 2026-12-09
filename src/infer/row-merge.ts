@@ -163,16 +163,24 @@ function atRowPitch(
     );
 }
 
+/** The cell's last word is a connecting word ("… of", "… or"): its text goes on below. */
+function endsOnConnector(cell: string): boolean {
+    const lastWord = cell.trim().split(/\s+/u).pop()?.toLowerCase() ?? "";
+    return FUNCTION_WORDS.has(lastWord);
+}
+
 /**
  * The row above broke its key off on a connecting word ("Oath of", "Lamp of
- * the") and this line follows at a wrapped cell's leading: it is the rest of
- * that row, every cell of it, however many columns it fills.
+ * the"), another of its cells breaks off too ("Glow Keeper or", "Wick,"),
+ * and this line follows at a wrapped cell's leading: it is the rest of that
+ * row, every cell of it, however many columns it fills. A key alone ending
+ * on such a word ("Wade In") is a whole name when the row's values are whole.
  */
 function finishesKey(row: LineRow, line: readonly string[], above: readonly string[], gap: number): boolean {
     const size = Math.max(...row.runs.map((r) => r.size));
-    const lastWord = (above[0] ?? "").trim().split(/\s+/u).pop()?.toLowerCase() ?? "";
     const atLeading = gap <= MAX_WRAP_LEADING * size;
-    return (line[0] ?? "").trim().length > 0 && FUNCTION_WORDS.has(lastWord) && atLeading;
+    const valuesBreak = above.slice(1).some((cell) => endsOnConnector(cell) || breaksOff(cell));
+    return (line[0] ?? "").trim().length > 0 && endsOnConnector(above[0] ?? "") && valuesBreak && atLeading;
 }
 
 /**
