@@ -164,6 +164,18 @@ function atRowPitch(
 }
 
 /**
+ * The row above broke its key off on a connecting word ("Oath of", "Lamp of
+ * the") and this line follows at a wrapped cell's leading: it is the rest of
+ * that row, every cell of it, however many columns it fills.
+ */
+function finishesKey(row: LineRow, line: readonly string[], above: readonly string[], gap: number): boolean {
+    const size = Math.max(...row.runs.map((r) => r.size));
+    const lastWord = (above[0] ?? "").trim().split(/\s+/u).pop()?.toLowerCase() ?? "";
+    const atLeading = gap <= MAX_WRAP_LEADING * size;
+    return (line[0] ?? "").trim().length > 0 && FUNCTION_WORDS.has(lastWord) && atLeading;
+}
+
+/**
  * Merge wrapped lines into their row. `rows` must be ordered top to bottom.
  * Besides spacing and fill (above), a continuation is set in exactly the faces
  * of the row it continues — a section label or footnote in another face or
@@ -272,6 +284,7 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
             (bySpacing ||
                 (!setApart &&
                     (completesKey ||
+                        finishesKey(row, line, above, gap) ||
                         continuesStructurally(line, above, typicalFill, isValue) ||
                         awaitsRest(above, fullest))));
         if (continues) {

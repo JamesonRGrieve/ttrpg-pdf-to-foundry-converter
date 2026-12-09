@@ -557,6 +557,24 @@ describe("row merging", () => {
         expect(mergeContinuationRows(rows, shape).map((r) => r.y)).toEqual([100, 90, 70, 50]);
     });
 
+    it("joins a full line to the row above when that row's key breaks off on a connecting word", () => {
+        // 8 pt type: wrapped lines 10 pt apart, rows 14 pt apart.
+        const rows = [
+            textLine(200, ["Oath of", "Lamp Keeper or", "Glows", "Trim"]),
+            textLine(190, ["Wick", "Glow Keeper", "Brightly", "Shade"]),
+            textLine(176, ["Oath of Ash", "Glow Keeper", "Dims", "Hush"]),
+            textLine(162, ["Oath of the", "Lamp Keeper or", "Burns", "Trim"]),
+            textLine(152, ["Ember", "Wick Keeper", "Long", "Shade"]),
+            textLine(138, ["Oath of Soot", "Lamp Keeper", "Smokes", "Hush"]),
+        ];
+        expect(mergeContinuationRows(rows, shape).map((r) => shape.cells(r).slice(0, 2))).toEqual([
+            ["Oath of Wick", "Lamp Keeper or Glow Keeper"],
+            ["Oath of Ash", "Glow Keeper"],
+            ["Oath of the Ember", "Lamp Keeper or Wick Keeper"],
+            ["Oath of Soot", "Lamp Keeper"],
+        ]);
+    });
+
     it("keeps a full record whose value is printed in lower case apart from the row above", () => {
         const rows = [
             textLine(100, ["Hush", "Agility", "Reed", "93"]),
