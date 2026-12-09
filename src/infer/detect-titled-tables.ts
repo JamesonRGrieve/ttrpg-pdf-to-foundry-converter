@@ -9,6 +9,7 @@ import { percentile } from "../util/stats.ts";
 import { NOTE_MARKERS, reprintedLetters, wordBreakBetween } from "../util/text.ts";
 import { headerRole, isAdvanceList, mergedHeaderRoles, normalizeHeader } from "./columns.ts";
 import { TIERS } from "./cost-tiers.ts";
+import { pageLean } from "./detect-tables.ts";
 import { restoreWordSpaces } from "./names.ts";
 import { mergeContinuationRows } from "./row-merge.ts";
 import type { DetectedTable, TableCell, TableRow, TitledTable } from "./types.ts";
@@ -777,13 +778,56 @@ function isAnchoredCatalogue(table: TitledTable): boolean {
     );
 }
 
-export function detectTitledTables(ir: IR): TitledTable[] {
+export function detectTitledTables(source: IR): TitledTable[] {
+    const { ir, original } = levelled(source);
     const bands = marginBandsOf(ir);
     const captioned = readAtTitles(ir, findTableTitles(ir), bands);
     // Tables printed with no caption are anchored on their header rows.
     const covered = new Set(captioned.flatMap((t) => t.runs));
     const anchored = readAtTitles(ir, headerAnchors(ir, covered), bands).filter(isAnchoredCatalogue);
-    return joinContinuations([...captioned, ...anchored]);
+    return joinContinuations([...captioned, ...anchored]).map((t) => ({
+        ...t,
+        runs: t.runs.map((r) => original.get(r) ?? r),
+    }));
+}
+
+/**
+ * The document with each leaning page's lines set level. On a page image
+ * scanned askew a line's last word sits lower than its first, by more than a
+ * line's tolerance across a wide table; a row's cells and a header's labels
+ * share one baseline once the lean is taken out. Each run is turned about the
+ * page's middle, so text near the margins stays where it was found. The
+ * levelled runs map back to the document's own.
+ */
+function levelled(ir: IR): { ir: IR; original: Map<IRTextRun, IRTextRun> } {
+    const original = new Map<IRTextRun, IRTextRun>();
+    const byPage = new Map<number, IRTextRun[]>();
+    for (const r of ir.runs) {
+        const page = byPage.get(r.pageIndex);
+        if (page === undefined) {
+            byPage.set(r.pageIndex, [r]);
+        } else {
+            page.push(r);
+        }
+    }
+    const lean = new Map<number, number>();
+    for (const [pageIndex, runs] of byPage) {
+        lean.set(pageIndex, pageLean(runs.filter((r) => r.text.trim().length > 0)));
+    }
+    if ([...lean.values()].every((l) => l === 0)) {
+        return { ir, original };
+    }
+    const middle = new Map(ir.pages.map((p) => [p.pageIndex, p.width / 2]));
+    const runs = ir.runs.map((r) => {
+        const l = lean.get(r.pageIndex) ?? 0;
+        if (l === 0) {
+            return r;
+        }
+        const level = { ...r, y: r.y - l * (r.x - (middle.get(r.pageIndex) ?? 0)) };
+        original.set(level, r);
+        return level;
+    });
+    return { ir: { ...ir, runs }, original };
 }
 
 /** Type sizes past its header's last label that a table's own text may start. */

@@ -362,6 +362,32 @@ describe("titled tables", () => {
         ]);
     });
 
+    it("reads a table on a page scanned askew, its last column a line's tolerance lower than its first", () => {
+        // Every line falls 6 points across 400 points of width.
+        const askew = (text: string, x: number, y: number, opts: Partial<IRTextRun> = {}): IRTextRun =>
+            run(text, x, y - 0.015 * (x - 60), opts);
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            askew("plain running words of the text", 60, 400 - 12 * i),
+        );
+        const labels = ["Characteristic", "Simple", "Intermediate", "Trained", "Expert"];
+        const rows = [
+            ["Glow", "100", "250", "500", "750"],
+            ["Wick", "250", "500", "750", "1,000"],
+            ["Trimming", "500", "750", "1,000", "2,500"],
+        ];
+        const ir = irOf([
+            ...prose,
+            askew("Table 1-11: Lamp Characteristic Advances", 60, 720, { font: "display" }),
+            ...labels.map((t, i) => askew(t, 60 + 100 * i, 704)),
+            ...rows.flatMap((cells, r) => cells.map((t, i) => askew(t, 60 + 100 * i, 690 - 14 * r))),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.headers).toEqual(labels);
+        expect(
+            table?.rows.map((r) => [...r.cells].sort((a, b) => a.colIndex - b.colIndex).map((c) => c.text)),
+        ).toEqual(rows);
+    });
+
     it("leaves out a plain field name that ends a run of plain labels before bold ones", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),
