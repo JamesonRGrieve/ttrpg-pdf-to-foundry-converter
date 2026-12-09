@@ -362,6 +362,47 @@ describe("titled tables", () => {
         ]);
     });
 
+    it("keeps a run of field names set in the body weight leading up to bold header labels", () => {
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i),
+        );
+        const ir = irOf([
+            ...prose,
+            run("Table 1-10: Lamp Weapons", 60, 720, { font: "display" }),
+            // A speck off the page's edge, no field's name, ends the run of labels.
+            run("Ly)", 10, 704, { size: 6 }),
+            run("Name", 60, 704),
+            run("Class", 150, 704),
+            run("Dam", 240, 704),
+            run("Wt", 330, 704, bold),
+            run("Cost", 380, 704, bold),
+            run("Trimming", 60, 690),
+            run("Melee", 150, 690),
+            run("1d10 E", 240, 690),
+            run("3kg", 330, 690),
+            run("600", 380, 690),
+            run("Wick Ward", 60, 676),
+            run("Melee", 150, 676),
+            run("1d5 R", 240, 676),
+            run("2kg", 330, 676),
+            run("100", 380, 676),
+            run("Steady Glow", 60, 662),
+            run("Basic", 150, 662),
+            run("2d10 E", 240, 662),
+            run("6kg", 330, 662),
+            run("950", 380, 662),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.headers).toEqual(["Name", "Class", "Dam", "Wt", "Cost"]);
+        expect(table?.rows[0]?.cells.map((c) => c.text)).toEqual([
+            "Trimming",
+            "Melee",
+            "1d10 E",
+            "3kg",
+            "600",
+        ]);
+    });
+
     it("finds a caption set in a display face, not one in the body face, and leaves side-margin tabs out", () => {
         const prose = Array.from({ length: 6 }, (_, i) =>
             run("plain running words of the text", 60, 400 - 12 * i),

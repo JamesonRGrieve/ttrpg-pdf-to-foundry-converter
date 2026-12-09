@@ -1092,35 +1092,51 @@ function isHeaderRow(row: RawRow, edges: readonly number[]): boolean {
 }
 
 /**
- * A header line's labels: its bold runs, and a schema field's name alone set
- * just before them ("Advance" on a page read from its image, measured at the
- * body's weight). Prose from a neighbouring text column can share the
- * header's baseline; it is not a column label.
+ * A header line's labels: its bold runs, and the schema fields' names set at
+ * the body's weight in a run leading up to them ("Name", "Class" on a page
+ * read from its image, measured plain where later labels measure bold). Prose
+ * from a neighbouring text column can share the header's baseline; it is not
+ * a column label.
  */
 function headerLabels(row: RawRow): RawRow {
     const bold = row.runs.filter((r) => r.weight === "bold");
-    if (bold.length === 0) {
-        return { ...row, runs: plainLabels(row.runs) };
+    const labelled = bold.filter((r) => r.text.trim() !== "").sort((a, b) => a.x - b.x);
+    const first = labelled[0];
+    if (first === undefined) {
+        return { ...row, runs: bold.length > 0 ? bold : plainLabels(row.runs) };
     }
-    // The first label may measure plain: a field's name set before the bold
-    // labels with nothing between. One set after them, or further out, belongs
-    // to a table set beside this one.
-    const first = Math.min(...bold.filter((r) => r.text.trim() !== "").map((r) => r.x));
-    const lead = !Number.isFinite(first)
-        ? undefined
-        : row.runs.find(
-              (r) =>
-                  r.weight !== "bold" &&
-                  r.text.trim() !== "" &&
-                  headerRole(r.text) !== null &&
-                  r.x + r.width <= first &&
-                  !row.runs.some((o) => o !== r && o.text.trim() !== "" && o.x > r.x && o.x < first),
-          );
-    return {
-        ...row,
-        runs: lead === undefined ? bold : row.runs.filter((r) => r === lead || r.weight === "bold"),
-    };
+    // Labels before the first bold one may measure plain: each a field's name
+    // in the bold labels' size, standing off the next no further than twice
+    // the widest gap between bold labels. Labels set after the bold ones, or
+    // past a run that is no field's name, belong to a table beside this one.
+    const widest = Math.max(
+        first.size * LEAD_LABEL_GAP,
+        ...labelled.slice(1).map((r, i) => r.x - ((labelled[i]?.x ?? r.x) + (labelled[i]?.width ?? 0))),
+    );
+    const before = row.runs
+        .filter((r) => r.weight !== "bold" && r.text.trim() !== "" && r.x + r.width <= first.x)
+        .sort((a, b) => b.x - a.x);
+    const lead: IRTextRun[] = [];
+    let edge = first.x;
+    for (const r of before) {
+        if (
+            headerRole(r.text) === null ||
+            Math.abs(r.size - first.size) > LEAD_LABEL_SIZE ||
+            edge - (r.x + r.width) > 2 * widest
+        ) {
+            break;
+        }
+        lead.push(r);
+        edge = r.x;
+    }
+    return { ...row, runs: row.runs.filter((r) => lead.includes(r) || r.weight === "bold") };
 }
+
+/** Least gap, in label sizes, a plain label may stand off the next (one bold label gives no spacing to measure). */
+const LEAD_LABEL_GAP = 3;
+
+/** Most a plain label's size may differ from the bold labels', in points. */
+const LEAD_LABEL_SIZE = 0.5;
 
 /** Share of a plain-set line's labels that must name schema fields for it to be a header. */
 const PLAIN_HEADER_ROLE_SHARE = 0.75;
