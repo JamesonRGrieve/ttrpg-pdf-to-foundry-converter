@@ -28,35 +28,37 @@ export const DEFAULT_LINE: Line = "dh2";
 export const LINE_PUBLICATION_ORDER: readonly Line[] = ["dh1", "rt", "dw", "bc", "ow", "dh2", "im"];
 
 /** Item types the system models (the Foundry `type` field). */
-export type ItemType =
-    | "weapon"
-    | "armour"
-    | "gear"
-    | "ammunition"
-    | "forceField"
-    | "cybernetic"
-    | "weaponModification"
-    | "armourModification"
-    | "talent"
-    | "trait"
-    | "skill"
-    | "psychicPower"
-    | "criticalInjury"
-    | "condition"
-    | "mutation"
-    | "malignancy"
-    | "mentalDisorder"
-    | "shipComponent"
-    | "shipWeapon"
-    | "order"
-    | "weaponQuality"
-    | "navigatorPower"
-    | "vehicleTrait"
-    | "medal"
-    | "darkPact"
-    | "ritual"
-    | "oath"
-    | "specialAbility";
+export const ITEM_TYPES = [
+    "weapon",
+    "armour",
+    "gear",
+    "ammunition",
+    "forceField",
+    "cybernetic",
+    "weaponModification",
+    "armourModification",
+    "talent",
+    "trait",
+    "skill",
+    "psychicPower",
+    "criticalInjury",
+    "condition",
+    "mutation",
+    "malignancy",
+    "mentalDisorder",
+    "shipComponent",
+    "shipWeapon",
+    "order",
+    "weaponQuality",
+    "navigatorPower",
+    "vehicleTrait",
+    "medal",
+    "darkPact",
+    "ritual",
+    "oath",
+    "specialAbility",
+] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
 
 /** Pack category segment per document type (pack-authoring "Pack Naming Taxonomy"). */
 const ITEM_SEGMENT: Record<ItemType, string> = {

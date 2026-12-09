@@ -139,6 +139,7 @@ import {
     buildOriginPath,
     buildVehicle,
     CRAFT_SEGMENT,
+    ITEM_TYPES,
     itemSegment,
     packName,
     sourceBookLabel,
@@ -216,18 +217,19 @@ const TABLE_ITEM_TYPE: Partial<Record<ContentType, ItemType>> = {
 
 /**
  * A table's first (name) column headed with a schema type word says what its
- * rows are ("TALENT", "SKILL", "WEAPON"…) more reliably than the other headers.
+ * rows are ("TALENT", "SKILL", "OATH"…) more reliably than the other headers:
+ * a prerequisite and a benefit beside an oath do not make it a talent.
  */
 const NAME_HEADER_TYPES: readonly [RegExp, ItemType][] = [
-    [/^talents?$/u, "talent"],
-    [/^skills?$/u, "skill"],
-    [/^traits?$/u, "trait"],
-    [/^weapons?$/u, "weapon"],
     [/^armou?rs?$/u, "armour"],
     [/^(psychic )?powers?$/u, "psychicPower"],
+    ...ITEM_TYPES.map((type): [RegExp, ItemType] => [
+        new RegExp(`^${type.replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`)}s?$`, "u"),
+        type,
+    ]),
 ];
 
-function nameHeaderType(table: DetectedTable): ItemType | undefined {
+export function nameHeaderType(table: DetectedTable): ItemType | undefined {
     const first = normalizeHeader(table.headers[0] ?? "");
     return NAME_HEADER_TYPES.find(([re]) => re.test(first))?.[1];
 }
