@@ -15,7 +15,7 @@
  *   longer be reused (with `IR_VERSION`, on any change to normalization or to
  *   the OCR arbitration that feeds it).
  */
-export const RELEASE = "2026-12-09-00-26";
+export const RELEASE = "2026-12-09-01-59";
 export const ENGINE_VERSION = "0.2.0";
 export const IR_VERSION = 64;
 
