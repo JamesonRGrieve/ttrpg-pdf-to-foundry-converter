@@ -215,15 +215,24 @@ const TABLE_ITEM_TYPE: Partial<Record<ContentType, ItemType>> = {
     "mental-disorder": "mentalDisorder",
 };
 
+/** Item types a table's column set can name (its content type's), read from its other headers. */
+const TABLED_TYPES: ReadonlySet<ItemType> = new Set(Object.values(TABLE_ITEM_TYPE));
+
 /**
  * A table's first (name) column headed with a schema type word says what its
  * rows are ("TALENT", "SKILL", "OATH"…) more reliably than the other headers:
- * a prerequisite and a benefit beside an oath do not make it a talent.
+ * a prerequisite and a benefit beside an oath do not make it a talent. Of the
+ * types a column set can name, only these few are read from the name column;
+ * a "Condition" column heads a table of modifiers as often as of conditions.
  */
 const NAME_HEADER_TYPES: readonly [RegExp, ItemType][] = [
+    [/^talents?$/u, "talent"],
+    [/^skills?$/u, "skill"],
+    [/^traits?$/u, "trait"],
+    [/^weapons?$/u, "weapon"],
     [/^armou?rs?$/u, "armour"],
     [/^(psychic )?powers?$/u, "psychicPower"],
-    ...ITEM_TYPES.map((type): [RegExp, ItemType] => [
+    ...ITEM_TYPES.filter((type) => !TABLED_TYPES.has(type)).map((type): [RegExp, ItemType] => [
         new RegExp(`^${type.replace(/[A-Z]/gu, (c) => ` ${c.toLowerCase()}`)}s?$`, "u"),
         type,
     ]),
@@ -3685,7 +3694,7 @@ export function qualifiedBySection(table: DetectedTable, nameCol: number): Map<T
  * cited only when nothing else reads the entity.
  */
 /** Kinds cited by the entry that describes them in full, beside any summary table. */
-const DESCRIBED_IN_FULL: ReadonlySet<string> = new Set(["talent", "psychicPower", "order"]);
+const DESCRIBED_IN_FULL: ReadonlySet<string> = new Set(["talent", "psychicPower", "order", "oath"]);
 
 export function citeFirstPage(head: Entity, readings: readonly Entity[], line: Line): void {
     const rolled = (e: Entity): boolean => e.blockId.endsWith(ROLLED_ROW);

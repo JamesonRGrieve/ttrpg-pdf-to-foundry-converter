@@ -333,13 +333,18 @@ describe("nameHeaderType", () => {
         rows: [],
         tableTitle: null,
     });
-    it("reads a name column headed by any of the schema's item types as that type", () => {
+    it("reads a name column headed by a type no column set names as that type", () => {
         expect(nameHeaderType(headed(["Oath", "Prerequisite", "Benefit"]))).toBe("oath");
         expect(nameHeaderType(headed(["Orders", "Benefit"]))).toBe("order");
         expect(nameHeaderType(headed(["Dark Pact", "Cost"]))).toBe("darkPact");
         expect(nameHeaderType(headed(["Talent", "Prerequisite", "Benefit"]))).toBe("talent");
         expect(nameHeaderType(headed(["Psychic Powers", "Threshold"]))).toBe("psychicPower");
         expect(nameHeaderType(headed(["Armor", "AP"]))).toBe("armour");
+    });
+    it("leaves a name column headed by a type a column set names to the other headers", () => {
+        // A "Condition" column heads a table of modifiers as often as one of conditions.
+        expect(nameHeaderType(headed(["Condition", "Modifier"]))).toBeUndefined();
+        expect(nameHeaderType(headed(["Gear", "Weight", "Cost"]))).toBeUndefined();
     });
     it("reads no type from a name column headed by a plain word", () => {
         expect(nameHeaderType(headed(["Name", "Prerequisite", "Benefit"]))).toBeUndefined();

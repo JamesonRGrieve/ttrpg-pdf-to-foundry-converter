@@ -297,3 +297,26 @@ describe("weapon classes and renown", () => {
         expect(mapped.system["class"]).toBe("placed");
     });
 });
+
+describe("oath and order rows", () => {
+    it("reads an oath's prerequisite column as its requirement and its benefit as its effect", () => {
+        const mapped = mapRow("oath", {
+            name: "Oath of the Wick",
+            prerequisites: "Lamplighter",
+            benefit: "+1 Glow",
+        });
+        expect(mapped.system["requirement"]).toBe("<p>Lamplighter</p>");
+        expect(mapped.variantized["effect"]).toBe("+1 Glow");
+    });
+
+    it("reads an order's prerequisite column as its requirements", () => {
+        const mapped = mapRow("order", {
+            name: "Trimming Sweep",
+            prerequisites: "Lamp Comrade",
+            benefit: "Trims",
+        });
+        expect(mapped.system["requirements"]).toBe("<p>Lamp Comrade</p>");
+        const blank = mapRow("order", { name: "Steady Glow", prerequisites: "—" });
+        expect(blank.system["requirements"]).toBeUndefined();
+    });
+});

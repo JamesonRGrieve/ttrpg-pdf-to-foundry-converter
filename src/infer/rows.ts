@@ -305,6 +305,18 @@ function effectItem(cells: RowCells, field: "effect" | "uses", physical: boolean
     return out;
 }
 
+/**
+ * An oath's or order's row: its effect, and the prerequisites its column
+ * prints, in the field the type's entry reads them into.
+ */
+function required(cells: RowCells, field: "requirement" | "requirements"): RowMapping {
+    const out = effectItem(cells, "effect", false);
+    if (filled(cells.prerequisites)) {
+        out.system[field] = toHtml(cells.prerequisites.trim());
+    }
+    return out;
+}
+
 /** A skill's row: its uses, and the characteristic a column of the table names for it. */
 function skill(cells: RowCells): RowMapping {
     const out = effectItem(cells, "uses", false);
@@ -561,16 +573,18 @@ export function mapRow(type: ItemType, cells: RowCells): RowMapping {
         case "mutation":
         case "malignancy":
         case "mentalDisorder":
-        case "order":
         case "weaponQuality":
         case "navigatorPower":
         case "vehicleTrait":
         case "medal":
         case "darkPact":
         case "ritual":
-        case "oath":
         case "specialAbility":
             return effectItem(cells, "effect", PHYSICAL_EFFECT.has(type));
+        case "oath":
+            return required(cells, "requirement");
+        case "order":
+            return required(cells, "requirements");
         case "shipComponent":
             return shipComponent(cells);
         case "shipWeapon":
