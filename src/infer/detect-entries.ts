@@ -617,17 +617,27 @@ function modalPosition(
     return best;
 }
 
+/** Most a box is set in from its column's edge, in times the body size (more is a centred line). */
+const MAX_BOX_INSET = 1.5;
+/** Fewest lines a box inset in its column runs to, its title among them. */
+const MIN_BOX_LINES = 3;
+
 /**
- * Lines that open a box inset within their column: each starts clear of the
- * column's text edge, the next line of its column starts at the same inset,
- * and a later line of that column on the page comes back to the edge. Each
- * maps to its column's edge, where the text the box interrupts carries on.
+ * Lines that open a box inset within their column: each opens its column on
+ * the page, starts clear of the column's text edge by no more than a box's
+ * inset, the lines after it keep that inset for a box's length, and a later
+ * line of that column on the page comes back to the edge. Each maps to its
+ * column's edge, where the text the box interrupts carries on.
  */
-export function insetBoxOpenings(lines: readonly TextLine[]): Map<TextLine, number> {
+export function insetBoxOpenings(
+    lines: readonly TextLine[],
+    bodySize: number,
+    skip: (line: TextLine) => boolean = () => false,
+): Map<TextLine, number> {
     const facing = (l: TextLine): string => `${l.pageIndex % 2}:${l.column}`;
     const byFacing = new Map<string, TextLine[]>();
     const byColumn = new Map<string, TextLine[]>();
-    for (const l of lines) {
+    for (const l of lines.filter((o) => !skip(o))) {
         byFacing.set(facing(l), [...(byFacing.get(facing(l)) ?? []), l]);
         const key = `${l.pageIndex}:${l.column}`;
         byColumn.set(key, [...(byColumn.get(key) ?? []), l]);
@@ -643,17 +653,21 @@ export function insetBoxOpenings(lines: readonly TextLine[]): Map<TextLine, numb
             continue;
         }
         const atEdge = (l: TextLine): boolean => Math.abs(lineStart(l) - edge.x) <= EDGE_TOLERANCE;
-        column.forEach((l, i) => {
-            const next = column[i + 1];
-            if (
-                next !== undefined &&
-                lineStart(l) > edge.x + EDGE_TOLERANCE &&
-                Math.abs(lineStart(next) - lineStart(l)) <= EDGE_TOLERANCE &&
-                column.slice(i + 2).some(atEdge)
-            ) {
-                out.set(l, edge.x);
-            }
-        });
+        const [top] = column;
+        if (top === undefined) {
+            continue;
+        }
+        const inset = lineStart(top) - edge.x;
+        const box = column.slice(0, MIN_BOX_LINES);
+        if (
+            inset > EDGE_TOLERANCE &&
+            inset <= MAX_BOX_INSET * bodySize &&
+            box.length === MIN_BOX_LINES &&
+            box.every((l) => Math.abs(lineStart(l) - lineStart(top)) <= EDGE_TOLERANCE) &&
+            column.slice(MIN_BOX_LINES).some(atEdge)
+        ) {
+            out.set(top, edge.x);
+        }
     }
     return out;
 }
@@ -1413,9 +1427,9 @@ export function detectEntries(
     const entries: Entry[] = [];
     const spanning = spanningColumns(lines);
     /** The entry open before a box's heading: it resumes in the columns after the box. */
-    let resume: { entry: Entry; line: TextLine | null } | null = null;
+    let resume: { entry: Entry; line: TextLine | null; stack?: Heading[] } | null = null;
     /** Where the entry a box inset in its column interrupted carries on: that column's edge. */
-    const insetOpenings = insetBoxOpenings(lines);
+    const insetOpenings = insetBoxOpenings(lines, body.size, marginal);
     let insetBox: { pageIndex: number; column: number; edge: number } | null = null;
     const stack: Heading[] = [];
     /**
@@ -1662,6 +1676,7 @@ export function detectEntries(
             insetBox = null;
             const back: Entry = resume.entry;
             const backLine: TextLine | null = resume.line;
+            const backStack = resume.stack;
             resume = null;
             close();
             // It reads on after the box: what follows it is its own.
@@ -1673,8 +1688,13 @@ export function detectEntries(
             bodyLines = back.body.length > 0 ? [back.body] : [];
             headingLine = backLine;
             onlyAsides = false;
-            while (stack.length > 0 && stack.at(-1) !== back.heading) {
-                stack.pop();
+            if (backStack === undefined) {
+                while (stack.length > 0 && stack.at(-1) !== back.heading) {
+                    stack.pop();
+                }
+            } else {
+                // The box's title may have closed the entry's own sections: they come back as they were.
+                stack.splice(0, stack.length, ...backStack);
             }
             lastFieldWrapped = false;
             lastFieldLine = null;
@@ -1700,26 +1720,23 @@ export function detectEntries(
                             : null;
                 }
             } else if (insetOpenings.has(line)) {
-                // A heading opening a box inset in its column heads the box alone;
-                // further headings in the box keep the entry it interrupted.
-                const inBox =
-                    insetBox !== null &&
-                    insetBox.pageIndex === line.pageIndex &&
-                    insetBox.column === line.column;
-                if (!inBox) {
-                    resume =
-                        before !== null && line.pageIndex - before.heading.pageIndex <= 1
-                            ? { entry: before, line: beforeLine }
-                            : null;
-                    insetBox =
-                        resume === null
-                            ? null
-                            : {
-                                  pageIndex: line.pageIndex,
-                                  column: line.column,
-                                  edge: insetOpenings.get(line) ?? 0,
-                              };
-                }
+                // A heading opening its column in a box set in from the column's
+                // edge, titled no larger than the entry open before it, heads the
+                // box alone: the entry carries on at the edge below the box.
+                resume =
+                    before !== null &&
+                    line.pageIndex - before.heading.pageIndex <= 1 &&
+                    heading.size <= before.heading.size + LEVEL_STEP
+                        ? { entry: before, line: beforeLine, stack: [...stack] }
+                        : null;
+                insetBox =
+                    resume === null
+                        ? null
+                        : {
+                              pageIndex: line.pageIndex,
+                              column: line.column,
+                              edge: insetOpenings.get(line) ?? 0,
+                          };
             } else {
                 resume = null;
                 insetBox = null;

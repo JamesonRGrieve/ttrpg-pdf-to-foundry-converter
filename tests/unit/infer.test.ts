@@ -3953,6 +3953,7 @@ describe("entry detection", () => {
         const ir = irOf(
             [0, 1],
             [
+                at(0, 60, run("LAMP CRAFT", 240, "h", 18)),
                 at(0, 60, run("LAMP WARD", 200, "h", 14)),
                 at(0, 60, run(body, 180, "b", 10)),
                 at(0, 60, run(body, 168, "b", 10)),
@@ -3974,7 +3975,8 @@ describe("entry detection", () => {
         expect(ward?.body).toContain("keeps glowing on");
         expect(note?.body).toContain("note on wicks");
         expect(note?.body).not.toContain("keeps glowing on");
-        expect(entries.map((e) => e.heading.text)).toContain("GLOW SHIELD");
+        // The box's title closed no section: the entry after the box keeps its own.
+        expect(entries.find((e) => e.heading.text === "GLOW SHIELD")?.sections).toContain("LAMP CRAFT");
     });
 
     it("reads a capitals heading set in another weight of a family that sets headings", () => {
