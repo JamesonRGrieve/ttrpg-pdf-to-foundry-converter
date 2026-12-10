@@ -2946,6 +2946,21 @@ describe("entry typing", () => {
         );
     });
 
+    it("gives no kind to a sibling a table lists as another kind only", () => {
+        const talents = ["Talents"];
+        const run = [
+            entry("WICK FOCUS", [["Prerequisites", "Ag 30"]], talents),
+            entry("LAMP SENSE", [["Prerequisites", "Per 30"]], talents),
+            entry("EMBER HAND", [["Prerequisites", "WP 30"]], talents),
+            entry("QUIET TREAD", [], talents),
+            entry("GLOW ENVOY", [], talents),
+        ];
+        const tabled = (name: string): ReadonlySet<string> =>
+            new Set(name === "GLOW ENVOY" ? ["gear"] : name === "QUIET TREAD" ? ["talent"] : []);
+        const kinds = siblingKinds(run, entryType, tabled);
+        expect(run.slice(3).map((e) => kinds.get(e))).toEqual(["talent", undefined]);
+    });
+
     it("drops a prerequisite's closing full stop", () => {
         const item = entryItem(
             entry("LAMP SENSE", [["Prerequisites", "Perception 30."]], ["Talents"]),

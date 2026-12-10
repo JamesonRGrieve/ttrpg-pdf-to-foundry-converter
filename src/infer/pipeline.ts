@@ -1858,11 +1858,14 @@ const SIBLING_AGREEMENT = 2 / 3;
  * kind too — unless it is not a catalogue entry at all: it stands before the
  * first typed entry (the section's preamble), heads entries
  * of its own (a section among the entries), carries fields none of the typed
- * siblings use, or is set as a question (a sidebar title).
+ * siblings use, is set as a question (a sidebar title), or names a row a
+ * table lists as other kinds only (the prose of a table printed after the
+ * run, its section unclosed). `tabled` gives the kinds tables list a name as.
  */
 export function siblingKinds(
     entries: readonly Entry[],
     typeOf: (entry: Entry) => ItemType | null,
+    tabled: (name: string) => ReadonlySet<string> = () => new Set(),
 ): Map<Entry, ItemType> {
     const heads = new Set(
         entries.flatMap((entry, i) => {
@@ -1894,10 +1897,15 @@ export function siblingKinds(
             kind !== null && typed.length >= MIN_TYPED_SIBLINGS && count >= SIBLING_AGREEMENT * typed.length;
         const siblingLabels = new Set(members.filter((_, i) => kinds[i] === kind).flatMap(labelsOf));
         const firstTyped = kinds.findIndex((k) => k === kind);
+        const listedOtherwise = (entry: Entry): boolean => {
+            const listed = tabled(entry.heading.text);
+            return listed.size > 0 && (kind === null || !listed.has(kind));
+        };
         const alike = (entry: Entry, i: number): boolean =>
             i > firstTyped &&
             !heads.has(entry) &&
             !/\?\s*$/u.test(entry.heading.text) &&
+            !listedOtherwise(entry) &&
             (entry.fields.length === 0 || labelsOf(entry).some((label) => siblingLabels.has(label)));
         members.forEach((entry, i) => {
             const own = kinds[i];
@@ -2055,7 +2063,15 @@ function extractEntries(
         }
     });
     const unclaimed = entries.filter((entry) => !vehicles.has(entry) && !ships.has(entry));
-    const kinds = catalogueGear(unclaimed, gearRuns(unclaimed, siblingKinds(unclaimed, entryType)));
+    const tabled = new Map<string, Set<string>>();
+    for (const e of out.entities) {
+        if (e.blockId.startsWith(TABLE_READING) && typeof e.fields["name"] === "string") {
+            const key = nameKey(e.fields["name"]);
+            tabled.set(key, (tabled.get(key) ?? new Set()).add(String(e.fields["type"])));
+        }
+    }
+    const listedAs = (name: string): ReadonlySet<string> => tabled.get(nameKey(name)) ?? new Set();
+    const kinds = catalogueGear(unclaimed, gearRuns(unclaimed, siblingKinds(unclaimed, entryType, listedAs)));
     const typed = entries.flatMap((entry) => {
         const type = kinds.get(entry);
         return type === undefined ? [] : [{ entry, type }];
