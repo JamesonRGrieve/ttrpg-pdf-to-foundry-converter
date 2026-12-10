@@ -3979,6 +3979,31 @@ describe("entry detection", () => {
         expect(entries.find((e) => e.heading.text === "GLOW SHIELD")?.sections).toContain("LAMP CRAFT");
     });
 
+    it("reads text wrapped round a picture at the top of a column as the entry it opens", () => {
+        const at = (pageIndex: number, x: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex, x });
+        const ir = irOf(
+            [0, 1],
+            [
+                at(0, 60, run("LAMP WARD", 200, "h", 14)),
+                at(0, 60, run(body, 180, "b", 10)),
+                at(0, 60, run(body, 168, "b", 10)),
+                // The next column opens on an entry whose first lines curve round a picture.
+                at(1, 72, run("WICK SPRITE", 760, "h", 14)),
+                at(1, 72, run("The sprite lives in the wick and", 742, "b", 10)),
+                at(1, 72, run("glows when the lamp is lit, and it", 730, "b", 10)),
+                at(1, 68, run("hums as the flame", 718, "b", 10)),
+                at(1, 61, run("grows taller and brighter in the dark.", 706, "b", 10)),
+                at(1, 60, run(body, 694, "b", 10)),
+                at(1, 60, run(body, 682, "b", 10)),
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        expect(entries.find((e) => e.heading.text === "WICK SPRITE")?.body).toContain("brighter in the dark");
+        expect(entries.find((e) => e.heading.text === "LAMP WARD")?.body).not.toContain(
+            "brighter in the dark",
+        );
+    });
+
     it("reads a capitals heading set in another weight of a family that sets headings", () => {
         const bold = (text: string, y: number, font: string, size: number): IRTextRun => ({
             ...run(text, y, font, size),

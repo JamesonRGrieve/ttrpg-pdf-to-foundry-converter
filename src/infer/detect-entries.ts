@@ -621,12 +621,14 @@ function modalPosition(
 const MAX_BOX_INSET = 1.5;
 /** Fewest lines a box inset in its column runs to, its title among them. */
 const MIN_BOX_LINES = 3;
+/** Most a box's lines stray from its title's start: a box has a straight edge, wrapped text a curved one. */
+const BOX_ALIGN = 1.5;
 
 /**
  * Lines that open a box inset within their column: each opens its column on
  * the page, starts clear of the column's text edge by no more than a box's
- * inset, the lines after it keep that inset for a box's length, and a later
- * line of that column on the page comes back to the edge. Each maps to its
+ * inset, and every line after it keeps that start, on one straight edge, for
+ * a box's length until the column comes back to its edge. Each maps to its
  * column's edge, where the text the box interrupts carries on.
  */
 export function insetBoxOpenings(
@@ -658,13 +660,13 @@ export function insetBoxOpenings(
             continue;
         }
         const inset = lineStart(top) - edge.x;
-        const box = column.slice(0, MIN_BOX_LINES);
+        const back = column.findIndex(atEdge);
+        const box = column.slice(0, back);
         if (
             inset > EDGE_TOLERANCE &&
             inset <= MAX_BOX_INSET * bodySize &&
-            box.length === MIN_BOX_LINES &&
-            box.every((l) => Math.abs(lineStart(l) - lineStart(top)) <= EDGE_TOLERANCE) &&
-            column.slice(MIN_BOX_LINES).some(atEdge)
+            back >= MIN_BOX_LINES &&
+            box.every((l) => Math.abs(lineStart(l) - lineStart(top)) <= BOX_ALIGN)
         ) {
             out.set(top, edge.x);
         }
