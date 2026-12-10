@@ -388,6 +388,8 @@ function fieldedSectionKind(sections: readonly string[]): ItemType | null {
  * Action)" — not prose that runs on into the field ("… in order").
  */
 const ORDER_TYPE = /^\s*(?:[\p{L}-]+\s+)?order\b/iu;
+/** A power's own statement of its psychic attack type: bolt, blast, barrage or storm. */
+const PSYCHIC_ATTACK_TYPE = /(?:\b(?:is|emits)\s+an?\s+|\()psychic\s+(bolt|blast|barrage|storm)\b(?!s)/iu;
 /** Text dealing a rolled amount of damage: "deals 1d10+PR Energy damage", "inflicts 2d10 damage". */
 const DEALS_DAMAGE = /\b(?:deals?|inflicts?)\s+(?:an?\s+(?:additional\s+)?)?\d*d\d+[^.]*?\bdamage\b/iu;
 /**
@@ -1553,6 +1555,14 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
             } else if (DEALS_DAMAGE.test(entry.body) || entry.fields.some(([, v]) => DEALS_DAMAGE.test(v))) {
                 // A power whose text deals a rolled amount of damage is an attack.
                 system["isAttack"] = true;
+            }
+            // The attack type a power declares itself ("… is a Psychic Barrage",
+            // "emits a Psychic Blast", "Name (Psychic Bolt):").
+            const attackType = PSYCHIC_ATTACK_TYPE.exec(
+                [entry.body, ...entry.fields.map(([, v]) => v)].join(" "),
+            )?.[1];
+            if (attackType !== undefined) {
+                system["attackType"] = attackType.toLowerCase();
             }
             // A power printing no `Effect` field states its effect as its text.
             const effect = text("effect");

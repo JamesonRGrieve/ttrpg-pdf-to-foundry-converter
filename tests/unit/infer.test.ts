@@ -2687,6 +2687,26 @@ describe("entry typing", () => {
         expect(JSON.stringify(glare.system)).not.toContain("RNG");
     });
 
+    it("reads the psychic attack type a power declares itself, and no other", () => {
+        const power = (name: string, body: string, fields: [string, string][] = []) =>
+            entryItem(
+                entry(name, [["Focus Power", "Willpower"], ...fields], ["Psychic Powers", "Lampcraft"], body),
+                "psychicPower",
+            ).system["attackType"];
+        expect(power("GLOW", "This power is a Psychic Barrage that deals 1d10 Energy damage.")).toBe(
+            "barrage",
+        );
+        expect(power("FLARE", "While sustained the psyker emits a Psychic Blast centred on himself.")).toBe(
+            "blast",
+        );
+        expect(power("WICK", "A flicker.", [["Effect", "Wick (Psychic Bolt): Rng 5m, Dmg 1d10 E"]])).toBe(
+            "bolt",
+        );
+        // A ward against such attacks, or a likeness to one, declares no type.
+        expect(power("SHADE", "The psyker gains +10 against Psychic Bolts and Blasts.")).toBeUndefined();
+        expect(power("GALE", "The psyker summons what is essentially a psychic storm.")).toBeUndefined();
+    });
+
     it("reads a power whose text deals rolled damage as an attack, without a damage profile", () => {
         const flare = entryItem(
             entry(
