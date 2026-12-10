@@ -3910,6 +3910,21 @@ describe("entry detection", () => {
         expect(kept?.body).toContain("2 13");
     });
 
+    it("reads a heading set in the top margin band when its text does not run on other pages", () => {
+        const on = (pageIndex: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex });
+        const pages = [0, 1, 2, 3, 4];
+        const ir = irOf(pages, [
+            // A running head on every page but the first, in the heading face.
+            ...pages.slice(1).map((p) => on(p, run("LAMP LORE", 790, "h", 14))),
+            // The first page's column opens on a heading inside the band the heads mark.
+            run("WICK CARE", 785, "h", 14),
+            ...pages.flatMap((p) => [on(p, run(body, 772, "b", 10)), on(p, run(body, 760, "b", 10))]),
+        ]);
+        const headings = detectEntries(ir, new Set()).map((e) => e.heading.text);
+        expect(headings).toContain("WICK CARE");
+        expect(headings).not.toContain("LAMP LORE");
+    });
+
     it("reads a capitals heading set in another weight of a family that sets headings", () => {
         const bold = (text: string, y: number, font: string, size: number): IRTextRun => ({
             ...run(text, y, font, size),

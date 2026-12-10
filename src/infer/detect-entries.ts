@@ -1024,6 +1024,18 @@ export function marginalIn(ir: IR): (line: TextLine) => boolean {
 }
 
 /**
+ * Whether a line lies in a side margin (a thumb-index tab, a marginal note):
+ * never a heading. A top or bottom band's running heads, feet and folios are
+ * known by repeating (`withoutRunningFurniture`); a line there that does not
+ * repeat may head a column whose text starts at the band (a measured band can
+ * reach the first line of a page's columns).
+ */
+export function sideMarginalIn(ir: IR): (line: TextLine) => boolean {
+    const widths = new Map(ir.pages.map((p) => [p.pageIndex, p.width] as const));
+    return (l) => inSideMargin(l.runs[0]?.x ?? 0, l.right, widths.get(l.pageIndex) ?? 0);
+}
+
+/**
  * Each page's running text: the margin lines, and the labels set sideways on
  * its edge, that repeat on many pages, other than folios. A running head names
  * the part of the book its page belongs to ("II: Lanterns"), a section no
@@ -1146,6 +1158,8 @@ export function detectEntries(
     const ir = besideInsetTables(read, tableRuns);
     const body = bodyStyle(ir);
     const marginal = marginalIn(ir);
+    // Furniture and folios are dropped below: what remains of a margin band may head an entry.
+    const sideMarginal = sideMarginalIn(ir);
     const isFolio = (l: TextLine): boolean => {
         const printed = folio(l.pageIndex);
         return printed !== "" && marginal(l) && l.text.replace(/\s+/gu, "") === printed;
@@ -1180,7 +1194,7 @@ export function detectEntries(
     // set by each), is a line of its own: the heading reads without it and
     // joins its next line. Beside a heading that ends there, it is the
     // heading's own (a profile's class by its name).
-    const headingAt = (l: TextLine): Heading | null => headingOf(l, body, marginal(l));
+    const headingAt = (l: TextLine): Heading | null => headingOf(l, body, sideMarginal(l));
     lines.splice(
         0,
         lines.length,
@@ -1212,7 +1226,7 @@ export function detectEntries(
     const headingFaces = new Set<string>();
     for (const line of lines) {
         const first = visibleRuns(line)[0];
-        if (first !== undefined && headingOf(line, body, marginal(line)) !== null) {
+        if (first !== undefined && headingOf(line, body, sideMarginal(line)) !== null) {
             headingFaces.add(faceOf(first));
             headingFaces.add(familyOf(faceOf(first)));
         }
@@ -1472,7 +1486,7 @@ export function detectEntries(
             stack.length = 0;
             continue;
         }
-        const heading = headingOf(line, body, marginal(line), headingFaces);
+        const heading = headingOf(line, body, sideMarginal(line), headingFaces);
         const prevLine = previous;
         const prevText = lastText;
         previous = line;
