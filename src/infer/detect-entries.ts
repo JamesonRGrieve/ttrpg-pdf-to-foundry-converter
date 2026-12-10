@@ -617,6 +617,47 @@ function modalPosition(
     return best;
 }
 
+/**
+ * Lines that open a box inset within their column: each starts clear of the
+ * column's text edge, the next line of its column starts at the same inset,
+ * and a later line of that column on the page comes back to the edge. Each
+ * maps to its column's edge, where the text the box interrupts carries on.
+ */
+export function insetBoxOpenings(lines: readonly TextLine[]): Map<TextLine, number> {
+    const facing = (l: TextLine): string => `${l.pageIndex % 2}:${l.column}`;
+    const byFacing = new Map<string, TextLine[]>();
+    const byColumn = new Map<string, TextLine[]>();
+    for (const l of lines) {
+        byFacing.set(facing(l), [...(byFacing.get(facing(l)) ?? []), l]);
+        const key = `${l.pageIndex}:${l.column}`;
+        byColumn.set(key, [...(byColumn.get(key) ?? []), l]);
+    }
+    const edges = new Map(
+        [...byFacing].map(([key, group]) => [key, modalPosition(group, lineStart)] as const),
+    );
+    const out = new Map<TextLine, number>();
+    for (const column of byColumn.values()) {
+        const [first] = column;
+        const edge = first === undefined ? undefined : edges.get(facing(first));
+        if (edge === undefined || edge.count < MIN_EDGE_LINES) {
+            continue;
+        }
+        const atEdge = (l: TextLine): boolean => Math.abs(lineStart(l) - edge.x) <= EDGE_TOLERANCE;
+        column.forEach((l, i) => {
+            const next = column[i + 1];
+            if (
+                next !== undefined &&
+                lineStart(l) > edge.x + EDGE_TOLERANCE &&
+                Math.abs(lineStart(next) - lineStart(l)) <= EDGE_TOLERANCE &&
+                column.slice(i + 2).some(atEdge)
+            ) {
+                out.set(l, edge.x);
+            }
+        });
+    }
+    return out;
+}
+
 /** Median shift of the left edge between consecutive lines of a run. */
 function medianStartJump(run: readonly TextLine[]): number {
     const jumps = run
@@ -1373,6 +1414,9 @@ export function detectEntries(
     const spanning = spanningColumns(lines);
     /** The entry open before a box's heading: it resumes in the columns after the box. */
     let resume: { entry: Entry; line: TextLine | null } | null = null;
+    /** Where the entry a box inset in its column interrupted carries on: that column's edge. */
+    const insetOpenings = insetBoxOpenings(lines);
+    let insetBox: { pageIndex: number; column: number; edge: number } | null = null;
     const stack: Heading[] = [];
     /**
      * The closing heading of a contents list (a run of headings at one size
@@ -1599,14 +1643,23 @@ export function detectEntries(
         // A box set across the page's columns interrupts the entry open
         // before it: its heading heads the box alone, and the columns after
         // it carry on the entry it interrupted.
+        // So does a box inset in its column: the entry carries on at the
+        // column's edge below it.
+        const pastInsetBox =
+            insetBox !== null &&
+            line.pageIndex === insetBox.pageIndex &&
+            line.column === insetBox.column &&
+            Math.abs(lineStart(line) - insetBox.edge) <= EDGE_TOLERANCE;
         if (
             heading === null &&
             resume !== null &&
             headingLine !== null &&
-            spanning.bands.has(columnKey(headingLine)) &&
-            line.pageIndex === headingLine.pageIndex &&
-            spanning.columns.has(columnKey(line))
+            ((spanning.bands.has(columnKey(headingLine)) &&
+                line.pageIndex === headingLine.pageIndex &&
+                spanning.columns.has(columnKey(line))) ||
+                pastInsetBox)
         ) {
+            insetBox = null;
             const back: Entry = resume.entry;
             const backLine: TextLine | null = resume.line;
             resume = null;
@@ -1631,6 +1684,7 @@ export function detectEntries(
             const before: Entry | null = current;
             const beforeLine: TextLine | null = headingLine;
             if (spanning.bands.has(columnKey(line))) {
+                insetBox = null;
                 // A heading smaller than the open entry's, in a band across the
                 // columns, opens a box within it; further headings in the box keep it.
                 const inBox =
@@ -1645,8 +1699,30 @@ export function detectEntries(
                             ? { entry: before, line: beforeLine }
                             : null;
                 }
+            } else if (insetOpenings.has(line)) {
+                // A heading opening a box inset in its column heads the box alone;
+                // further headings in the box keep the entry it interrupted.
+                const inBox =
+                    insetBox !== null &&
+                    insetBox.pageIndex === line.pageIndex &&
+                    insetBox.column === line.column;
+                if (!inBox) {
+                    resume =
+                        before !== null && line.pageIndex - before.heading.pageIndex <= 1
+                            ? { entry: before, line: beforeLine }
+                            : null;
+                    insetBox =
+                        resume === null
+                            ? null
+                            : {
+                                  pageIndex: line.pageIndex,
+                                  column: line.column,
+                                  edge: insetOpenings.get(line) ?? 0,
+                              };
+                }
             } else {
                 resume = null;
+                insetBox = null;
             }
             close();
             const sibling = before !== null && Math.abs(before.heading.size - heading.size) < LEVEL_STEP;

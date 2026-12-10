@@ -3947,6 +3947,36 @@ describe("entry detection", () => {
         expect(detectEntries(titled, new Set()).map((e) => e.heading.text)).not.toContain("GLOW WARDEN");
     });
 
+    it("reads a box inset in its column as its own, and the entry it interrupts as carrying on below it", () => {
+        const at = (pageIndex: number, x: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex, x });
+        const carry = "The ward keeps glowing on below the note, as the lamp burns down.";
+        const ir = irOf(
+            [0, 1],
+            [
+                at(0, 60, run("LAMP WARD", 200, "h", 14)),
+                at(0, 60, run(body, 180, "b", 10)),
+                at(0, 60, run(body, 168, "b", 10)),
+                at(0, 60, run(body, 156, "b", 10)),
+                // The next page's column opens on a box set in from its edge.
+                at(1, 72, run("WICK NOTE", 760, "h", 14)),
+                at(1, 72, run("A note on wicks sits in its box.", 742, "b", 10)),
+                at(1, 72, run("It ends here.", 730, "b", 10)),
+                at(1, 60, run(carry, 706, "b", 10)),
+                at(1, 60, run(carry, 694, "b", 10)),
+                at(1, 60, run(carry, 682, "b", 10)),
+                at(1, 60, run("GLOW SHIELD", 650, "h", 14)),
+                at(1, 60, run(body, 630, "b", 10)),
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        const ward = entries.find((e) => e.heading.text === "LAMP WARD");
+        const note = entries.find((e) => e.heading.text === "WICK NOTE");
+        expect(ward?.body).toContain("keeps glowing on");
+        expect(note?.body).toContain("note on wicks");
+        expect(note?.body).not.toContain("keeps glowing on");
+        expect(entries.map((e) => e.heading.text)).toContain("GLOW SHIELD");
+    });
+
     it("reads a capitals heading set in another weight of a family that sets headings", () => {
         const bold = (text: string, y: number, font: string, size: number): IRTextRun => ({
             ...run(text, y, font, size),
