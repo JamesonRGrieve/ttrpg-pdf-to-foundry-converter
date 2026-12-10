@@ -2693,18 +2693,12 @@ describe("entry typing", () => {
                 entry(name, [["Focus Power", "Willpower"], ...fields], ["Psychic Powers", "Lampcraft"], body),
                 "psychicPower",
             ).system["attackType"];
-        expect(power("GLOW", "This power is a Psychic Barrage that deals 1d10 Energy damage.")).toBe(
-            "barrage",
-        );
-        expect(power("FLARE", "While sustained the psyker emits a Psychic Blast centred on himself.")).toBe(
-            "blast",
-        );
-        expect(power("WICK", "A flicker.", [["Effect", "Wick (Psychic Bolt): Rng 5m, Dmg 1d10 E"]])).toBe(
-            "bolt",
-        );
+        expect(power("GLOW", "The glow is a psychic barrage of lamplight.")).toBe("barrage");
+        expect(power("FLARE", "Each turn the lamp emits a psychic blast of light.")).toBe("blast");
+        expect(power("WICK", "A flicker.", [["Effect", "Wick (Psychic Bolt): a spark"]])).toBe("bolt");
         // A ward against such attacks, or a likeness to one, declares no type.
-        expect(power("SHADE", "The psyker gains +10 against Psychic Bolts and Blasts.")).toBeUndefined();
-        expect(power("GALE", "The psyker summons what is essentially a psychic storm.")).toBeUndefined();
+        expect(power("SHADE", "The shade dims psychic bolts cast at the lamp.")).toBeUndefined();
+        expect(power("GALE", "The wick flares like a psychic storm.")).toBeUndefined();
     });
 
     it("reads a power whose text deals rolled damage as an attack, without a damage profile", () => {
