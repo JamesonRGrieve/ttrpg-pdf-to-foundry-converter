@@ -2946,19 +2946,25 @@ describe("entry typing", () => {
         );
     });
 
-    it("gives no kind to a sibling a table lists as another kind only", () => {
+    it("gives no kind to a sibling a table lists only as items when the run is of rules", () => {
         const talents = ["Talents"];
         const run = [
             entry("WICK FOCUS", [["Prerequisites", "Ag 30"]], talents),
             entry("LAMP SENSE", [["Prerequisites", "Per 30"]], talents),
             entry("EMBER HAND", [["Prerequisites", "WP 30"]], talents),
             entry("QUIET TREAD", [], talents),
+            entry("SOFT STEP", [], talents),
             entry("GLOW ENVOY", [], talents),
         ];
-        const tabled = (name: string): ReadonlySet<string> =>
-            new Set(name === "GLOW ENVOY" ? ["gear"] : name === "QUIET TREAD" ? ["talent"] : []);
+        const listed: Record<string, string[]> = {
+            "QUIET TREAD": ["talent"],
+            // Another kind of rules: still the run's.
+            "SOFT STEP": ["trait"],
+            "GLOW ENVOY": ["gear"],
+        };
+        const tabled = (name: string): ReadonlySet<string> => new Set(listed[name] ?? []);
         const kinds = siblingKinds(run, entryType, tabled);
-        expect(run.slice(3).map((e) => kinds.get(e))).toEqual(["talent", undefined]);
+        expect(run.slice(3).map((e) => kinds.get(e))).toEqual(["talent", "talent", undefined]);
     });
 
     it("drops a prerequisite's closing full stop", () => {

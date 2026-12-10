@@ -391,6 +391,11 @@ const PHYSICAL: ReadonlySet<ItemType> = new Set([
     "armourModification",
 ]);
 
+/** Whether an item type is a physical item (one carrying an acquisition cost). */
+export function isPhysicalType(type: string): boolean {
+    return PHYSICAL.has(type as ItemType);
+}
+
 /** The physical items the system equips (its equippable template): only these hold `state`. */
 const EQUIPPABLE: ReadonlySet<ItemType> = new Set(["weapon", "armour", "gear", "forceField", "cybernetic"]);
 

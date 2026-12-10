@@ -140,6 +140,7 @@ import {
     buildVehicle,
     CRAFT_SEGMENT,
     ITEM_TYPES,
+    isPhysicalType,
     itemSegment,
     packName,
     sourceBookLabel,
@@ -1858,9 +1859,12 @@ const SIBLING_AGREEMENT = 2 / 3;
  * kind too — unless it is not a catalogue entry at all: it stands before the
  * first typed entry (the section's preamble), heads entries
  * of its own (a section among the entries), carries fields none of the typed
- * siblings use, is set as a question (a sidebar title), or names a row a
- * table lists as other kinds only (the prose of a table printed after the
- * run, its section unclosed). `tabled` gives the kinds tables list a name as.
+ * siblings use, is set as a question (a sidebar title), or names a row
+ * tables list only as kinds of another order — physical items beside a run
+ * of rules, or rules beside a run of items (the prose of a table printed
+ * after the run, its section unclosed). A table listing an item by a broader
+ * kind (gear beside a run of ammunition) leaves it the run's. `tabled` gives
+ * the kinds tables list a name as.
  */
 export function siblingKinds(
     entries: readonly Entry[],
@@ -1899,7 +1903,11 @@ export function siblingKinds(
         const firstTyped = kinds.findIndex((k) => k === kind);
         const listedOtherwise = (entry: Entry): boolean => {
             const listed = tabled(entry.heading.text);
-            return listed.size > 0 && (kind === null || !listed.has(kind));
+            return (
+                kind !== null &&
+                listed.size > 0 &&
+                [...listed].every((t) => isPhysicalType(t) !== isPhysicalType(kind))
+            );
         };
         const alike = (entry: Entry, i: number): boolean =>
             i > firstTyped &&
