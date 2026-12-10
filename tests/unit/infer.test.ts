@@ -3923,6 +3923,14 @@ describe("entry detection", () => {
         const headings = detectEntries(ir, new Set()).map((e) => e.heading.text);
         expect(headings).toContain("WICK CARE");
         expect(headings).not.toContain("LAMP LORE");
+        // A title there over a statblock's larger labels opens no text: no heading.
+        const titled = irOf(pages, [
+            ...pages.slice(1).map((p) => on(p, run("LAMP LORE", 790, "h", 14))),
+            run("GLOW WARDEN", 785, "h", 14),
+            run("WS BS S T", 768, "g", 16),
+            ...pages.flatMap((p) => [on(p, run(body, 752, "b", 10)), on(p, run(body, 740, "b", 10))]),
+        ]);
+        expect(detectEntries(titled, new Set()).map((e) => e.heading.text)).not.toContain("GLOW WARDEN");
     });
 
     it("reads a capitals heading set in another weight of a family that sets headings", () => {

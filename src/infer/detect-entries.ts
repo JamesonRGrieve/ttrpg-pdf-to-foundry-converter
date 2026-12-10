@@ -1023,16 +1023,72 @@ export function marginalIn(ir: IR): (line: TextLine) => boolean {
         inSideMargin(l.runs[0]?.x ?? 0, l.right, widths.get(l.pageIndex) ?? 0);
 }
 
-/**
- * Whether a line lies in a side margin (a thumb-index tab, a marginal note):
- * never a heading. A top or bottom band's running heads, feet and folios are
- * known by repeating (`withoutRunningFurniture`); a line there that does not
- * repeat may head a column whose text starts at the band (a measured band can
- * reach the first line of a page's columns).
- */
+/** Whether a line lies in a side margin (a thumb-index tab, a marginal note): never a heading. */
 export function sideMarginalIn(ir: IR): (line: TextLine) => boolean {
     const widths = new Map(ir.pages.map((p) => [p.pageIndex, p.width] as const));
     return (l) => inSideMargin(l.runs[0]?.x ?? 0, l.right, widths.get(l.pageIndex) ?? 0);
+}
+
+/** Lines of its own size within which a heading's next line (wrapped, or its text) follows it. */
+const OPENING_REACH = 2.5;
+
+/** Where a line is set: its page, column and baseline. */
+export const lineKey = (l: TextLine): string => `${l.pageIndex}:${l.column}:${Math.round(l.y)}`;
+
+/**
+ * Lines of a page's top margin band that open its column's text rather than
+ * run over it (`lineKey`s). A measured band can reach a column's first line
+ * where most pages start their text at one height; repeated running heads
+ * and folios are dropped before this, and a heading opening the column
+ * there is still a heading: set larger than the body, its wrapped lines (if
+ * any) in its own style straight below, then a line at body size (its
+ * text, an epigraph, a field) within reach. A title over a statblock's
+ * labels, or a scrap at the foot of a page, opens no text.
+ */
+export function openingBandLines(
+    lines: readonly TextLine[],
+    marginal: (line: TextLine) => boolean,
+    heights: ReadonlyMap<number, number>,
+    bodySize: number,
+): Set<string> {
+    const columns = new Map<string, TextLine[]>();
+    for (const l of lines) {
+        const key = `${l.pageIndex}:${l.column}`;
+        columns.set(key, [...(columns.get(key) ?? []), l]);
+    }
+    const styleOf = (l: TextLine): string => {
+        const first = visibleRuns(l)[0];
+        return first === undefined ? "" : `${first.font}|${first.size}|${first.weight}`;
+    };
+    const sizeOf = (l: TextLine): number => Math.max(0, ...visibleRuns(l).map((r) => r.size));
+    const out = new Set<string>();
+    for (const column of columns.values()) {
+        const down = [...column].sort((a, b) => b.y - a.y);
+        down.forEach((l, i) => {
+            const top = l.y > (heights.get(l.pageIndex) ?? 0) / 2;
+            if (!marginal(l) || !top || out.has(lineKey(l))) {
+                return;
+            }
+            const chain = [l];
+            for (const next of down.slice(i + 1)) {
+                const prev = chain.at(-1) as TextLine;
+                if (prev.y - next.y > OPENING_REACH * sizeOf(prev)) {
+                    return;
+                }
+                if (styleOf(next) === styleOf(l)) {
+                    chain.push(next);
+                    continue;
+                }
+                if (sizeOf(next) <= bodySize + LEVEL_STEP && sizeOf(l) > sizeOf(next)) {
+                    for (const c of chain) {
+                        out.add(lineKey(c));
+                    }
+                }
+                return;
+            }
+        });
+    }
+    return out;
 }
 
 /**
@@ -1158,7 +1214,6 @@ export function detectEntries(
     const ir = besideInsetTables(read, tableRuns);
     const body = bodyStyle(ir);
     const marginal = marginalIn(ir);
-    // Furniture and folios are dropped below: what remains of a margin band may head an entry.
     const sideMarginal = sideMarginalIn(ir);
     const isFolio = (l: TextLine): boolean => {
         const printed = folio(l.pageIndex);
@@ -1170,6 +1225,14 @@ export function detectEntries(
     // run may have bridged two baselines into one line).
     const unfigured = withoutRunningFurniture(buildLines(ir), marginal).filter((l) => !isFolio(l));
     const prose = withoutFigures(unfigured);
+    // A margin line heads nothing, unless it opens its column's text from the top band.
+    const opening = openingBandLines(
+        unfigured,
+        marginal,
+        new Map(ir.pages.map((p) => [p.pageIndex, p.height] as const)),
+        body.size,
+    );
+    const barred = (l: TextLine): boolean => sideMarginal(l) || (marginal(l) && !opening.has(lineKey(l)));
     // A chapter's title, set far larger than the text at the head of its
     // column, ends every section before it even where it is read as part of
     // a figure (set off the column's edge beside an epigraph): it opens no
@@ -1194,7 +1257,7 @@ export function detectEntries(
     // set by each), is a line of its own: the heading reads without it and
     // joins its next line. Beside a heading that ends there, it is the
     // heading's own (a profile's class by its name).
-    const headingAt = (l: TextLine): Heading | null => headingOf(l, body, sideMarginal(l));
+    const headingAt = (l: TextLine): Heading | null => headingOf(l, body, barred(l));
     lines.splice(
         0,
         lines.length,
@@ -1226,7 +1289,7 @@ export function detectEntries(
     const headingFaces = new Set<string>();
     for (const line of lines) {
         const first = visibleRuns(line)[0];
-        if (first !== undefined && headingOf(line, body, sideMarginal(line)) !== null) {
+        if (first !== undefined && headingOf(line, body, barred(line)) !== null) {
             headingFaces.add(faceOf(first));
             headingFaces.add(familyOf(faceOf(first)));
         }
@@ -1486,7 +1549,7 @@ export function detectEntries(
             stack.length = 0;
             continue;
         }
-        const heading = headingOf(line, body, sideMarginal(line), headingFaces);
+        const heading = headingOf(line, body, barred(line), headingFaces);
         const prevLine = previous;
         const prevText = lastText;
         previous = line;
