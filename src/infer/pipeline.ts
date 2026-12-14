@@ -1501,7 +1501,8 @@ function printsLabelRow(entry: Entry): boolean {
 
 /**
  * The entries printed as parts of the entry at `index`: those after it, all in
- * one heading style other than its own, within a page — up to the next heading
+ * one heading style other than its own, within a page, past any box set in its
+ * column between them — up to the next heading
  * in its style, the next profile, an entry typed as an item by its own fields,
  * or a heading in another style.
  */
@@ -1512,6 +1513,10 @@ export function vehicleParts(entries: readonly Entry[], index: number, claimed: 
     }
     const parts: Entry[] = [];
     for (const entry of entries.slice(index + 1)) {
+        // A box set in its column is an aside read between the craft's parts, none of them.
+        if (entry.box === true) {
+            continue;
+        }
         // The craft's characteristic panel, under a heading of its own, sets
         // no style for the parts after it (its weapons, its rules).
         const style = parts.find((p) => !printsLabelRow(p))?.heading.style;

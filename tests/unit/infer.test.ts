@@ -5589,6 +5589,16 @@ describe("statblock prose", () => {
         // A weapons heading set like the craft's name but after another part ends the parts.
         const later = [entries[0], entry("Wick Rules", "rule"), entries[1]].filter((e) => e !== undefined);
         expect(vehicleParts(later, 0, new Set()).map((e) => e.heading.text)).toEqual(["Wick Rules"]);
+        // A box set in its column between the craft and its weapons is an aside, passed over.
+        const boxed = [
+            entries[0],
+            { ...entry("GLOW NOTE", "aside", "A note on glows."), box: true },
+            ...entries.slice(1),
+        ].filter((e) => e !== undefined);
+        expect(vehicleParts(boxed, 0, new Set()).map((e) => e.heading.text)).toEqual([
+            "weapons",
+            "Glow Gun CLASS HEAVY",
+        ]);
         // A profile in the craft's own text.
         const own = entry(
             "LAMP CRAWLER",
