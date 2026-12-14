@@ -3988,6 +3988,41 @@ describe("entry detection", () => {
         expect(entries.find((e) => e.heading.text === "GLOW SHIELD")?.sections).toContain("LAMP CRAFT");
     });
 
+    it("reads a box whose paragraphs open indented, and the entry carrying on indented below it", () => {
+        const at = (pageIndex: number, x: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex, x });
+        const carry = "The ward keeps glowing on below the note, as the lamp burns down.";
+        const ir = irOf(
+            [0, 1],
+            [
+                at(0, 60, run("LAMP WARD", 200, "h", 14)),
+                at(0, 60, run(body, 180, "b", 10)),
+                at(0, 60, run(body, 168, "b", 10)),
+                // The next column opens on a box; its second paragraph opens a paragraph indent in.
+                at(1, 72, run("WICK NOTE", 760, "h", 12)),
+                at(1, 72, run("A note on wicks sits in its box.", 742, "b", 10)),
+                at(1, 72, run("It runs on a while.", 730, "b", 10)),
+                at(1, 83, run("A second paragraph of the note", 718, "b", 10)),
+                at(1, 72, run("ends the box.", 706, "b", 10)),
+                // The ward carries on below it, opening a paragraph a paragraph indent in.
+                at(1, 71, run(carry, 680, "b", 10)),
+                at(1, 60, run(carry, 668, "b", 10)),
+                at(1, 60, run(carry, 656, "b", 10)),
+                at(1, 71, run(carry, 644, "b", 10)),
+                at(1, 60, run(carry, 632, "b", 10)),
+                at(1, 60, run(carry, 620, "b", 10)),
+                at(1, 60, run("GLOW SHIELD", 590, "h", 14)),
+                at(1, 60, run(body, 570, "b", 10)),
+                at(1, 60, run(body, 558, "b", 10)),
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        const note = entries.find((e) => e.heading.text === "WICK NOTE");
+        expect(entries.find((e) => e.heading.text === "LAMP WARD")?.body).toContain("keeps glowing on");
+        expect(note?.box).toBe(true);
+        expect(note?.body).toContain("second paragraph");
+        expect(note?.body).not.toContain("keeps glowing on");
+    });
+
     it("reads text wrapped round a picture at the top of a column as the entry it opens", () => {
         const at = (pageIndex: number, x: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex, x });
         const ir = irOf(

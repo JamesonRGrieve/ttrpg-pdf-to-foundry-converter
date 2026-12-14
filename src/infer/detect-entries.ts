@@ -630,14 +630,16 @@ const BOX_ALIGN = 1.5;
  * Lines that open a box inset within their column: each opens its column on
  * the page, starts clear of the column's text edge by no more than a box's
  * inset, and every line after it keeps that start, on one straight edge, for
- * a box's length until the column comes back to its edge. Each maps to its
- * column's edge, where the text the box interrupts carries on.
+ * a box's length until the column comes back to its edge. A box's lines,
+ * and the line the text comes back at, may also start one paragraph indent
+ * further in: the indent the column's own paragraphs open with. Each maps to
+ * its column's edge and the line the text the box interrupts carries on at.
  */
 export function insetBoxOpenings(
     lines: readonly TextLine[],
     bodySize: number,
     skip: (line: TextLine) => boolean = () => false,
-): Map<TextLine, number> {
+): Map<TextLine, { edge: number; back: TextLine }> {
     const facing = (l: TextLine): string => `${l.pageIndex % 2}:${l.column}`;
     const byFacing = new Map<string, TextLine[]>();
     const byColumn = new Map<string, TextLine[]>();
@@ -649,7 +651,38 @@ export function insetBoxOpenings(
     const edges = new Map(
         [...byFacing].map(([key, group]) => [key, modalPosition(group, lineStart)] as const),
     );
-    const out = new Map<TextLine, number>();
+    // A paragraph's first line, set in from the edge, is followed by a line at
+    // the edge: the most common such offset is the text's paragraph indent.
+    const offsets = new Map<string, number[]>();
+    for (const column of byColumn.values()) {
+        const edge = column[0] === undefined ? undefined : edges.get(facing(column[0]));
+        if (edge === undefined) {
+            continue;
+        }
+        column.forEach((l, i) => {
+            const next = column[i + 1];
+            const offset = lineStart(l) - edge.x;
+            if (
+                next !== undefined &&
+                Math.abs(lineStart(next) - edge.x) <= EDGE_TOLERANCE &&
+                offset > EDGE_TOLERANCE &&
+                offset <= MAX_BOX_INSET * bodySize
+            ) {
+                offsets.set(facing(l), [...(offsets.get(facing(l)) ?? []), offset]);
+            }
+        });
+    }
+    const indents = new Map(
+        [...offsets].map(([key, found]) => {
+            const counts = new Map<number, number>();
+            for (const o of found) {
+                counts.set(Math.round(o), (counts.get(Math.round(o)) ?? 0) + 1);
+            }
+            const [x, count] = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] ?? [0, 0];
+            return [key, { x, count }] as const;
+        }),
+    );
+    const out = new Map<TextLine, { edge: number; back: TextLine }>();
     for (const column of byColumn.values()) {
         const [first] = column;
         const edge = first === undefined ? undefined : edges.get(facing(first));
@@ -661,16 +694,35 @@ export function insetBoxOpenings(
         if (top === undefined) {
             continue;
         }
+        // The column's paragraph indent, when it shows one: a box's own paragraphs indent as far.
+        const indent = indents.get(facing(top));
+        const indentBy = indent === undefined || indent.count < 2 ? null : indent.x;
         const inset = lineStart(top) - edge.x;
-        const back = column.findIndex(atEdge);
+        // The text comes back at the edge, or a paragraph indent from it.
+        const back = column.findIndex((l, i) => {
+            const next = column[i + 1];
+            return (
+                atEdge(l) ||
+                (indentBy !== null &&
+                    next !== undefined &&
+                    atEdge(next) &&
+                    Math.abs(lineStart(l) - edge.x - indentBy) <= BOX_ALIGN)
+            );
+        });
         const box = column.slice(0, back);
+        const backLine = column[back];
+        const onEdge = (l: TextLine): boolean => {
+            const off = lineStart(l) - lineStart(top);
+            return Math.abs(off) <= BOX_ALIGN || (indentBy !== null && Math.abs(off - indentBy) <= BOX_ALIGN);
+        };
         if (
             inset > EDGE_TOLERANCE &&
             inset <= MAX_BOX_INSET * bodySize &&
             back >= MIN_BOX_LINES &&
-            box.every((l) => Math.abs(lineStart(l) - lineStart(top)) <= BOX_ALIGN)
+            backLine !== undefined &&
+            box.every(onEdge)
         ) {
-            out.set(top, edge.x);
+            out.set(top, { edge: edge.x, back: backLine });
         }
     }
     return out;
@@ -1434,7 +1486,7 @@ export function detectEntries(
     let resume: { entry: Entry; line: TextLine | null; stack?: Heading[] } | null = null;
     /** Where the entry a box inset in its column interrupted carries on: that column's edge. */
     const insetOpenings = insetBoxOpenings(lines, body.size, marginal);
-    let insetBox: { pageIndex: number; column: number; edge: number } | null = null;
+    let insetBox: { pageIndex: number; column: number; edge: number; back: TextLine | null } | null = null;
     const stack: Heading[] = [];
     /**
      * The closing heading of a contents list (a run of headings at one size
@@ -1670,7 +1722,7 @@ export function detectEntries(
             insetBox !== null &&
             line.pageIndex === insetBox.pageIndex &&
             line.column === insetBox.column &&
-            Math.abs(lineStart(line) - insetBox.edge) <= EDGE_TOLERANCE;
+            (line === insetBox.back || Math.abs(lineStart(line) - insetBox.edge) <= EDGE_TOLERANCE);
         if (
             heading === null &&
             resume !== null &&
@@ -1744,7 +1796,8 @@ export function detectEntries(
                         : {
                               pageIndex: line.pageIndex,
                               column: line.column,
-                              edge: insetOpenings.get(line) ?? 0,
+                              edge: insetOpenings.get(line)?.edge ?? 0,
+                              back: insetOpenings.get(line)?.back ?? null,
                           };
             } else {
                 resume = null;
