@@ -237,6 +237,13 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
         // have every value it carries begun here and finished below.
         const next = rows[i + 1];
         const gapBelow = gaps[i];
+        // The table's first line has no line above to be nearer to: it leads
+        // the record below when that follows at a wrapped cell's leading.
+        const gapAbove =
+            gap ??
+            (i === 0 && twoClusters && gapBelow !== undefined && gapBelow < threshold
+                ? Number.POSITIVE_INFINITY
+                : undefined);
         // Its values may begin beside it, each going on, in lower case, in
         // the same column of the record's line ("4d10+10 I" over "per round").
         const nextCells = next === undefined ? [] : shape.cells(next);
@@ -245,13 +252,13 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
                 col === 0 || cell.trim().length === 0 || /^\p{Ll}/u.test((nextCells[col] ?? "").trim()),
         );
         if (
-            gap !== undefined &&
+            gapAbove !== undefined &&
             onlyBegunValues &&
             (filled(line) === 1 || filled(line) * FRAGMENT_DIVISOR <= typicalFill) &&
             (line[0] ?? "").trim().length > 0 &&
             next !== undefined &&
             gapBelow !== undefined &&
-            gapBelow < gap &&
+            gapBelow < gapAbove &&
             filled(shape.cells(next)) * FRAGMENT_DIVISOR > typicalFill &&
             sameFaces(row, next)
         ) {

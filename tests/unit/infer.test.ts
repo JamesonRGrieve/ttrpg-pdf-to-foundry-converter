@@ -385,6 +385,9 @@ describe("columns", () => {
         expect(headerRole("Special Rules")).toBe("special");
         expect(headerRole("Covered")).toBe("locations");
         expect(headerRole("LocationsCovered")).toBe("locations");
+        // A price named twice over is one column, not two merged.
+        expect(headerRole("Requisition Cost")).toBe("cost");
+        expect(headerRole("Req")).toBe("cost");
         expect(mergedHeaderRoles("Location(s) AP")).toEqual(["locations", "armourPoints"]);
         expect(headerRole("Availabiity")).toBe("availability");
         expect(headerRole("Mystery")).toBeNull();
@@ -688,6 +691,24 @@ describe("row merging", () => {
             "Glow Wick Cannon",
             "Lamp Glass Detonator",
             "Dim Gun",
+        ]);
+    });
+
+    it("gives a table's first line to its record when the record's values sit beside the name's middle line", () => {
+        // 8 pt type: lines 10 pt apart inside a record, records 16 pt apart.
+        const rows = [
+            textLine(272, ["Glow", "", ""]),
+            textLine(262, ["Lamp", "15", "Bright"]),
+            textLine(252, ["Wick Team", "", ""]),
+            textLine(236, ["Ember", "", ""]),
+            textLine(226, ["Ash", "20", "Dim"]),
+            textLine(216, ["Company", "", ""]),
+            textLine(200, ["Oil and Wick", "10", "-"]),
+        ];
+        expect(mergeContinuationRows(rows, shape).map((r) => shape.cells(r)[0])).toEqual([
+            "Glow Lamp Wick Team",
+            "Ember Ash Company",
+            "Oil and Wick",
         ]);
     });
 
