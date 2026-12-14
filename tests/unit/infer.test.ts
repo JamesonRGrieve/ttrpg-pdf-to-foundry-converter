@@ -3975,6 +3975,9 @@ describe("entry detection", () => {
         expect(ward?.body).toContain("keeps glowing on");
         expect(note?.body).toContain("note on wicks");
         expect(note?.body).not.toContain("keeps glowing on");
+        // The entry taken up again keeps its place, ahead of the box it carried on past.
+        const order = entries.map((e) => e.heading.text);
+        expect(order.indexOf("LAMP WARD")).toBeLessThan(order.indexOf("WICK NOTE"));
         // The box's title closed no section: the entry after the box keeps its own.
         expect(entries.find((e) => e.heading.text === "GLOW SHIELD")?.sections).toContain("LAMP CRAFT");
     });

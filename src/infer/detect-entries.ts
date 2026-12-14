@@ -1533,7 +1533,10 @@ export function detectEntries(
                 .replace(/[^\S\n]+/gu, " ")
                 .replace(/ ?\n\n ?/gu, PARAGRAPH_BREAK)
                 .trim();
-            entries.push(current);
+            // An entry taken up again after a box keeps its place among the entries.
+            if (!entries.includes(current)) {
+                entries.push(current);
+            }
         }
         current = null;
         bodyLines = [];
@@ -1682,10 +1685,6 @@ export function detectEntries(
             resume = null;
             close();
             // It reads on after the box: what follows it is its own.
-            const at = entries.indexOf(back);
-            if (at >= 0) {
-                entries.splice(at, 1);
-            }
             current = back;
             bodyLines = back.body.length > 0 ? [back.body] : [];
             headingLine = backLine;
