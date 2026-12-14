@@ -117,6 +117,8 @@ export interface Entry {
      * as such ("The Lampcraft Discipline"), when one is in force here.
      */
     discipline?: string;
+    /** A box set in its column, read between the parts of the entry it interrupts: an aside, no catalogue entry. */
+    box?: boolean;
 }
 
 /**
@@ -1765,7 +1767,13 @@ export function detectEntries(
             if (emptySiblings >= MIN_CONTENTS_LIST - 1) {
                 listed.add(heading);
             }
-            current = { heading, sections: stack.map((h) => h.text), fields: [], body: "" };
+            current = {
+                heading,
+                sections: stack.map((h) => h.text),
+                fields: [],
+                body: "",
+                ...(insetOpenings.has(line) && insetBox !== null ? { box: true } : {}),
+            };
             headingLine = line;
             onlyAsides = true;
             stack.push(heading);

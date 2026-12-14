@@ -1859,7 +1859,7 @@ const SIBLING_AGREEMENT = 2 / 3;
  * kind too — unless it is not a catalogue entry at all: it stands before the
  * first typed entry (the section's preamble), heads entries
  * of its own (a section among the entries), carries fields none of the typed
- * siblings use, is set as a question (a sidebar title), or names a row
+ * siblings use, is set as a question or boxed in its column (a sidebar), or names a row
  * tables list only as kinds of another order — physical items beside a run
  * of rules, or rules beside a run of items (the prose of a table printed
  * after the run, its section unclosed). A table listing an item by a broader
@@ -1913,6 +1913,7 @@ export function siblingKinds(
             i > firstTyped &&
             !heads.has(entry) &&
             !/\?\s*$/u.test(entry.heading.text) &&
+            entry.box !== true &&
             !listedOtherwise(entry) &&
             (entry.fields.length === 0 || labelsOf(entry).some((label) => siblingLabels.has(label)));
         members.forEach((entry, i) => {

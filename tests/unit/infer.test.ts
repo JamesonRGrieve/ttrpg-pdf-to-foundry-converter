@@ -2932,6 +2932,10 @@ describe("entry typing", () => {
         ];
         const kinds = siblingKinds(run, entryType);
         expect(run.map((e) => kinds.get(e))).toEqual(["talent", "talent", "talent", "talent"]);
+        // A box set in its column between them is an aside, none of them.
+        const notes = { ...entry("LAMP NOTES", [], talents), box: true };
+        const boxed = [...run.slice(0, 2), notes, ...run.slice(2)];
+        expect(siblingKinds(boxed, entryType).get(notes)).toBeUndefined();
         // Too few typed siblings establish no run.
         const short = run.slice(1);
         expect(short.map((e) => siblingKinds(short, entryType).get(e))).toEqual([
@@ -3975,6 +3979,8 @@ describe("entry detection", () => {
         expect(ward?.body).toContain("keeps glowing on");
         expect(note?.body).toContain("note on wicks");
         expect(note?.body).not.toContain("keeps glowing on");
+        expect(note?.box).toBe(true);
+        expect(ward?.box).toBeUndefined();
         // The entry taken up again keeps its place, ahead of the box it carried on past.
         const order = entries.map((e) => e.heading.text);
         expect(order.indexOf("LAMP WARD")).toBeLessThan(order.indexOf("WICK NOTE"));
