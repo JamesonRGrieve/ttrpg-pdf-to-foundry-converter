@@ -651,20 +651,33 @@ export function insetBoxOpenings(
     const edges = new Map(
         [...byFacing].map(([key, group]) => [key, modalPosition(group, lineStart)] as const),
     );
+    // Facing pages share an edge only roughly; each page's column has its own,
+    // where the lines at the shared edge start.
+    const ownEdge = (column: readonly TextLine[]): number | undefined => {
+        const edge = column[0] === undefined ? undefined : edges.get(facing(column[0]));
+        if (edge === undefined) {
+            return undefined;
+        }
+        const at = column
+            .map(lineStart)
+            .filter((x) => Math.abs(x - edge.x) <= EDGE_TOLERANCE)
+            .sort((a, b) => a - b);
+        return at[Math.floor(at.length / 2)] ?? edge.x;
+    };
     // A paragraph's first line, set in from the edge, is followed by a line at
     // the edge: the most common such offset is the text's paragraph indent.
     const offsets = new Map<string, number[]>();
     for (const column of byColumn.values()) {
-        const edge = column[0] === undefined ? undefined : edges.get(facing(column[0]));
-        if (edge === undefined) {
+        const edgeX = ownEdge(column);
+        if (edgeX === undefined) {
             continue;
         }
         column.forEach((l, i) => {
             const next = column[i + 1];
-            const offset = lineStart(l) - edge.x;
+            const offset = lineStart(l) - edgeX;
             if (
                 next !== undefined &&
-                Math.abs(lineStart(next) - edge.x) <= EDGE_TOLERANCE &&
+                Math.abs(lineStart(next) - edgeX) <= EDGE_TOLERANCE &&
                 offset > EDGE_TOLERANCE &&
                 offset <= MAX_BOX_INSET * bodySize
             ) {
@@ -689,15 +702,20 @@ export function insetBoxOpenings(
         if (edge === undefined || edge.count < MIN_EDGE_LINES) {
             continue;
         }
-        const atEdge = (l: TextLine): boolean => Math.abs(lineStart(l) - edge.x) <= EDGE_TOLERANCE;
+        const edgeX = ownEdge(column) ?? edge.x;
+        const atEdge = (l: TextLine): boolean => Math.abs(lineStart(l) - edgeX) <= EDGE_TOLERANCE;
         const [top] = column;
         if (top === undefined) {
             continue;
         }
         // The column's paragraph indent, when it shows one: a box's own paragraphs indent as far.
         const indent = indents.get(facing(top));
-        const indentBy = indent === undefined || indent.count < 2 ? null : indent.x;
-        const inset = lineStart(top) - edge.x;
+        const inset = lineStart(top) - edgeX;
+        // A box set in as far as a paragraph indents cannot be told from one by its lines alone.
+        const indentBy =
+            indent === undefined || indent.count < 2 || Math.abs(indent.x - inset) <= BOX_ALIGN
+                ? null
+                : indent.x;
         // The text comes back at the edge, or a paragraph indent from it.
         const back = column.findIndex((l, i) => {
             const next = column[i + 1];
@@ -706,7 +724,7 @@ export function insetBoxOpenings(
                 (indentBy !== null &&
                     next !== undefined &&
                     atEdge(next) &&
-                    Math.abs(lineStart(l) - edge.x - indentBy) <= BOX_ALIGN)
+                    Math.abs(lineStart(l) - edgeX - indentBy) <= BOX_ALIGN)
             );
         });
         const box = column.slice(0, back);
@@ -722,7 +740,7 @@ export function insetBoxOpenings(
             backLine !== undefined &&
             box.every(onEdge)
         ) {
-            out.set(top, { edge: edge.x, back: backLine });
+            out.set(top, { edge: edgeX, back: backLine });
         }
     }
     return out;

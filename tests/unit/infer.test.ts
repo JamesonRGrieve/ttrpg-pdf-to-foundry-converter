@@ -3997,12 +3997,12 @@ describe("entry detection", () => {
                 at(0, 60, run("LAMP WARD", 200, "h", 14)),
                 at(0, 60, run(body, 180, "b", 10)),
                 at(0, 60, run(body, 168, "b", 10)),
-                // The next column opens on a box; its second paragraph opens a paragraph indent in.
-                at(1, 72, run("WICK NOTE", 760, "h", 12)),
-                at(1, 72, run("A note on wicks sits in its box.", 742, "b", 10)),
-                at(1, 72, run("It runs on a while.", 730, "b", 10)),
-                at(1, 83, run("A second paragraph of the note", 718, "b", 10)),
-                at(1, 72, run("ends the box.", 706, "b", 10)),
+                // The next column opens on a box set in further than a paragraph indents; its second paragraph opens a paragraph indent in.
+                at(1, 74, run("WICK NOTE", 760, "h", 12)),
+                at(1, 74, run("A note on wicks sits in its box.", 742, "b", 10)),
+                at(1, 74, run("It runs on a while.", 730, "b", 10)),
+                at(1, 85, run("A second paragraph of the note", 718, "b", 10)),
+                at(1, 74, run("ends the box.", 706, "b", 10)),
                 // The ward carries on below it, opening a paragraph a paragraph indent in.
                 at(1, 71, run(carry, 680, "b", 10)),
                 at(1, 60, run(carry, 668, "b", 10)),
@@ -4021,6 +4021,36 @@ describe("entry detection", () => {
         expect(note?.box).toBe(true);
         expect(note?.body).toContain("second paragraph");
         expect(note?.body).not.toContain("keeps glowing on");
+    });
+
+    it("keeps a box's last line in the box when it is set in as far as a paragraph indents", () => {
+        const at = (pageIndex: number, x: number, r: IRTextRun): IRTextRun => ({ ...r, pageIndex, x });
+        const carry = "The ward keeps glowing on below the note, as the lamp burns down.";
+        const ir = irOf(
+            [0, 1],
+            [
+                at(0, 60, run("LAMP WARD", 200, "h", 14)),
+                at(0, 60, run(body, 180, "b", 10)),
+                at(0, 60, run(body, 168, "b", 10)),
+                at(1, 71, run("WICK NOTE", 760, "h", 12)),
+                at(1, 71, run("A note on wicks sits in its box.", 742, "b", 10)),
+                at(1, 71, run("It runs on a while.", 730, "b", 10)),
+                at(1, 71, run("and ends the box at last.", 718, "b", 10)),
+                at(1, 60, run(carry, 692, "b", 10)),
+                at(1, 60, run(carry, 680, "b", 10)),
+                at(1, 71, run(carry, 668, "b", 10)),
+                at(1, 60, run(carry, 656, "b", 10)),
+                at(1, 71, run(carry, 644, "b", 10)),
+                at(1, 60, run(carry, 632, "b", 10)),
+                at(1, 60, run("GLOW SHIELD", 600, "h", 14)),
+                at(1, 60, run(body, 580, "b", 10)),
+            ],
+        );
+        const entries = detectEntries(ir, new Set());
+        expect(entries.find((e) => e.heading.text === "WICK NOTE")?.body).toContain("ends the box at last");
+        expect(entries.find((e) => e.heading.text === "LAMP WARD")?.body).not.toContain(
+            "ends the box at last",
+        );
     });
 
     it("reads text wrapped round a picture at the top of a column as the entry it opens", () => {
