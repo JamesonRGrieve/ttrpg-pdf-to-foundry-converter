@@ -163,6 +163,19 @@ function atRowPitch(
     );
 }
 
+/** Share of a type size by which a line set in from the line above is indented under it. */
+const INDENT_SIZES = 0.5;
+
+/**
+ * `row` opens further in than `above`: a variant set under a label of the
+ * records beneath it ("Lamp" over "Small", "Large"), not a name's line.
+ */
+function indentedUnder(row: LineRow, above: LineRow): boolean {
+    const start = (r: LineRow): number => Math.min(...r.runs.map((run) => run.x));
+    const size = Math.max(...above.runs.map((r) => r.size));
+    return start(row) > start(above) + INDENT_SIZES * size;
+}
+
 /** The cell's last word is a connecting word ("… of", "… or"): its text goes on below. */
 function endsOnConnector(cell: string): boolean {
     const lastWord = cell.trim().split(/\s+/u).pop()?.toLowerCase() ?? "";
@@ -254,6 +267,10 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
         if (
             gapAbove !== undefined &&
             onlyBegunValues &&
+            next !== undefined &&
+            // Only the table's first line, which has no spacing to tell by:
+            // a label over the variants set in beneath it leads none of them.
+            (gap !== undefined || !indentedUnder(next, row)) &&
             (filled(line) === 1 || filled(line) * FRAGMENT_DIVISOR <= typicalFill) &&
             (line[0] ?? "").trim().length > 0 &&
             next !== undefined &&

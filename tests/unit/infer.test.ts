@@ -710,6 +710,22 @@ describe("row merging", () => {
             "Ember Ash Company",
             "Oil and Wick",
         ]);
+        // A label over variants set in under it is no name's first line.
+        const indent = (l: Line): Line => ({ ...l, runs: l.runs.map((r) => ({ ...r, x: r.x + 8 })) });
+        const labelled = [
+            textLine(272, ["Lamp", "", ""]),
+            indent(textLine(262, ["Small", "15", "Bright"])),
+            indent(textLine(252, ["Large", "20", "Dim"])),
+            textLine(236, ["Ember", "", ""]),
+            textLine(226, ["Ash", "20", "Dim"]),
+            textLine(216, ["Company", "", ""]),
+        ];
+        expect(mergeContinuationRows(labelled, shape).map((r) => shape.cells(r)[0])).toEqual([
+            "Lamp",
+            "Small",
+            "Large",
+            "Ember Ash Company",
+        ]);
     });
 
     it("gives a name's first line to the record below when its values sit beside its last line", () => {
