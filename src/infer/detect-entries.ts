@@ -1533,7 +1533,7 @@ export function detectEntries(
                 .replace(/[^\S\n]+/gu, " ")
                 .replace(/ ?\n\n ?/gu, PARAGRAPH_BREAK)
                 .trim();
-            // An entry taken up again after a box keeps its place among the entries.
+            // An entry taken up again after a box set in its column is already among them.
             if (!entries.includes(current)) {
                 entries.push(current);
             }
@@ -1684,7 +1684,13 @@ export function detectEntries(
             const backStack = resume.stack;
             resume = null;
             close();
-            // It reads on after the box: what follows it is its own.
+            // It reads on after the box: what follows it is its own. An entry
+            // a box set in its column interrupted keeps its place, ahead of the
+            // box; one a box across the columns interrupted reads on after it.
+            const at = entries.indexOf(back);
+            if (backStack === undefined && at >= 0) {
+                entries.splice(at, 1);
+            }
             current = back;
             bodyLines = back.body.length > 0 ? [back.body] : [];
             headingLine = backLine;

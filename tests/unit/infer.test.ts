@@ -4485,6 +4485,9 @@ describe("entry detection", () => {
         expect(box?.fields).toEqual([]);
         expect(box?.body).toContain("ends the box.");
         expect(box?.body).not.toContain("pod lands");
+        // The entry it carries on reads on after the box, behind it among the entries.
+        const order = entries.map((e) => e.heading.text);
+        expect(order.indexOf("WICK BOX")).toBeLessThan(order.indexOf("LAMP POD"));
     });
 
     it("joins a section heading wrapped across columns under a table to its second line", () => {
