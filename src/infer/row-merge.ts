@@ -165,15 +165,19 @@ function atRowPitch(
 
 /** Share of a type size by which a line set in from the line above is indented under it. */
 const INDENT_SIZES = 0.5;
+/** Share of a type size within which lines set in to one indent start together. */
+const EDGE_SIZES = 0.25;
+
+/** Where a line starts: its leftmost run. */
+const startOf = (r: LineRow): number => Math.min(...r.runs.map((run) => run.x));
 
 /**
  * `row` opens further in than `above`: a variant set under a label of the
  * records beneath it ("Lamp" over "Small", "Large"), not a name's line.
  */
 function indentedUnder(row: LineRow, above: LineRow): boolean {
-    const start = (r: LineRow): number => Math.min(...r.runs.map((run) => run.x));
     const size = Math.max(...above.runs.map((r) => r.size));
-    return start(row) > start(above) + INDENT_SIZES * size;
+    return startOf(row) > startOf(above) + INDENT_SIZES * size;
 }
 
 /** The cell's last word is a connecting word ("… of", "… or"): its text goes on below. */
@@ -233,10 +237,32 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
     const out: T[] = [];
     // Key-only lines that open the record below them.
     const leads = new Set<T>();
+    // A lead whose record is set in under it labels a group: every record set
+    // in under it, in its faces, carries its words ("Lamp" over "Small",
+    // "Large" reads "Lamp Small", "Lamp Large"), until a line comes back out.
+    // The group's records start on one edge, its first record's: names
+    // centred in their column start wherever their width puts them.
+    let label: (LineRow & { edge: number }) | undefined;
+    const open = (row: T): void => {
+        if (
+            label !== undefined &&
+            sameFaces(label, row) &&
+            indentedUnder(row, label) &&
+            Math.abs(startOf(row) - label.edge) <= EDGE_SIZES * Math.max(...row.runs.map((r) => r.size))
+        ) {
+            out.push({ ...row, runs: [...label.runs.map((r) => ({ ...r })), ...row.runs] });
+            return;
+        }
+        label = undefined;
+        out.push({ ...row, runs: [...row.runs] });
+    };
     rows.forEach((row, i) => {
         const prev = out[out.length - 1];
         const gap = gaps[i - 1];
         if (prev !== undefined && leads.has(prev) && sameFaces(prev, row)) {
+            if (label === undefined && indentedUnder(row, prev)) {
+                label = { y: prev.y, runs: prev.runs.map((r) => ({ ...r })), edge: startOf(row) };
+            }
             prev.runs.push(...row.runs);
             leads.delete(prev);
             return;
@@ -268,9 +294,6 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
             gapAbove !== undefined &&
             onlyBegunValues &&
             next !== undefined &&
-            // Only the table's first line, which has no spacing to tell by:
-            // a label over the variants set in beneath it leads none of them.
-            (gap !== undefined || !indentedUnder(next, row)) &&
             (filled(line) === 1 || filled(line) * FRAGMENT_DIVISOR <= typicalFill) &&
             (line[0] ?? "").trim().length > 0 &&
             next !== undefined &&
@@ -279,18 +302,20 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
             filled(shape.cells(next)) * FRAGMENT_DIVISOR > typicalFill &&
             sameFaces(row, next)
         ) {
-            const lead = { ...row, runs: [...row.runs] };
-            leads.add(lead);
-            out.push(lead);
+            open(row);
+            const lead = out[out.length - 1];
+            if (lead !== undefined) {
+                leads.add(lead);
+            }
             return;
         }
         if (prev === undefined || gap === undefined || !sameFaces(prev, row)) {
-            out.push({ ...row, runs: [...row.runs] });
+            open(row);
             return;
         }
         const above = shape.cells(prev);
         if (atRowPitch(row, line, above, gap, rowPitch)) {
-            out.push({ ...row, runs: [...row.runs] });
+            open(row);
             return;
         }
         // A capitalised key opens a record unless the line is a mere fragment —
@@ -322,7 +347,7 @@ export function mergeContinuationRows<T extends LineRow>(rows: readonly T[], sha
         if (continues) {
             prev.runs.push(...row.runs);
         } else {
-            out.push({ ...row, runs: [...row.runs] });
+            open(row);
         }
     });
     return out;

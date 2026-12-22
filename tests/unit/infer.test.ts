@@ -710,7 +710,8 @@ describe("row merging", () => {
             "Ember Ash Company",
             "Oil and Wick",
         ]);
-        // A label over variants set in under it is no name's first line.
+        // A label over variants set in under it names every one of them,
+        // at the table's top and lower down, until a line comes back out.
         const indent = (l: Line): Line => ({ ...l, runs: l.runs.map((r) => ({ ...r, x: r.x + 8 })) });
         const labelled = [
             textLine(272, ["Lamp", "", ""]),
@@ -719,12 +720,39 @@ describe("row merging", () => {
             textLine(236, ["Ember", "", ""]),
             textLine(226, ["Ash", "20", "Dim"]),
             textLine(216, ["Company", "", ""]),
+            textLine(200, ["Wick", "", ""]),
+            indent(textLine(190, ["Short", "5", "Dim"])),
+            indent(textLine(180, ["Long", "10", "Dim"])),
+            indent(textLine(170, ["Double", "15", "Bright"])),
+            textLine(154, ["Oil and Wick", "10", "-"]),
         ];
         expect(mergeContinuationRows(labelled, shape).map((r) => shape.cells(r)[0])).toEqual([
-            "Lamp",
-            "Small",
-            "Large",
+            "Lamp Small",
+            "Lamp Large",
             "Ember Ash Company",
+            "Wick Short",
+            "Wick Long",
+            "Wick Double",
+            "Oil and Wick",
+        ]);
+        // Names centred in their column start further in the shorter they
+        // are: a wrapped name's last line is no label's variant, nor the next.
+        const shift = (l: Line, dx: number): Line => ({
+            ...l,
+            runs: l.runs.map((r) => ({ ...r, x: r.x + dx })),
+        });
+        const centred = [
+            textLine(272, ["Glow Lamp", "15", "Bright"]),
+            textLine(256, ["Long Glow", "", ""]),
+            shift(textLine(246, ["Lamp", "20", "Dim"]), 8),
+            shift(textLine(230, ["Ember Lamp", "10", "Dim"]), 5),
+            textLine(214, ["Oil and Wick", "10", "-"]),
+        ];
+        expect(mergeContinuationRows(centred, shape).map((r) => shape.cells(r)[0])).toEqual([
+            "Glow Lamp",
+            "Long Glow Lamp",
+            "Ember Lamp",
+            "Oil and Wick",
         ]);
     });
 
@@ -1278,6 +1306,57 @@ describe("npc statblocks", () => {
             ["Actor", "Moth Keeper", { characteristics: weak, notes: "keeps moths" }],
             ["Item", "Wick Lance", expect.objectContaining({ damage: "1d10", range: 3 })],
         ]);
+    });
+
+    it("describes a variant named with its group's label where a nearby heading prints the variant's name", () => {
+        let ordinal = 0;
+        const item = (name: string, pageIndex: number): Entity => ({
+            blockId: `b${ordinal}`,
+            documentType: "Item",
+            group: "dh2",
+            pack: "p",
+            ordinal: ordinal++,
+            fields: { name, type: "gear", system: {} },
+            images: {},
+            provenance: { pageIndex, y: 0 },
+        });
+        const prose = new Map([
+            ["small", "<p>A small lamp burns for an hour on a thimble of oil.</p>"],
+            ["wick", "<p>A wick is a twist of cord that draws the oil up to the flame.</p>"],
+            ["dim", "<p>A dim glow, far from here, that names no lamp of this table.</p>"],
+        ]);
+        const pages = new Map([
+            ["small", 10],
+            ["wick", 11],
+            ["dim", 40],
+        ]);
+        const entities = [
+            item("Lamp Small", 12),
+            item("Oil Wick", 12),
+            item("Wick", 11),
+            item("Lamp Dim", 12),
+        ];
+        const merged = consolidate(
+            entities,
+            new Map(),
+            prose,
+            "dh2",
+            createLogger("error"),
+            new Set(),
+            undefined,
+            pages,
+        );
+        const described = (name: string): JsonValue | undefined =>
+            (merged.find((e) => e.fields["name"] === name)?.fields["system"] as Record<string, JsonValue>)[
+                "description"
+            ];
+        expect(described("Lamp Small")).toEqual({
+            dh2: { value: prose.get("small"), chat: "", summary: "" },
+        });
+        // A heading with a document of its own describes that document only.
+        expect(described("Oil Wick")).toBeUndefined();
+        // A heading pages away is another thing's.
+        expect(described("Lamp Dim")).toBeUndefined();
     });
 
     it("joins a table row naming an entry without its qualifier to that entry", () => {

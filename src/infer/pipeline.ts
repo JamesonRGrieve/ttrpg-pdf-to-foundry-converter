@@ -3802,6 +3802,25 @@ export function headedProse(entries: readonly Entry[]): Map<string, string> {
     return out;
 }
 
+/** The page of each heading `headedProse` keys its prose by (the first heading of a name). */
+export function headedProsePages(entries: readonly Entry[]): Map<string, number> {
+    const out = new Map<string, number>();
+    const prosed = entries.filter((e) => e.body.split(/\s+/u).length >= MIN_PROSE_WORDS);
+    for (const strip of [false, true]) {
+        for (const e of prosed) {
+            const name = cleanName(e.heading.text);
+            const key = nameKey(strip ? name.replace(TRAILING_QUALIFIER, "") : name);
+            if (key !== "" && !out.has(key)) {
+                out.set(key, e.heading.pageIndex);
+            }
+        }
+    }
+    return out;
+}
+
+/** Most pages between a variant's row and the heading printing its prose. */
+const LABELLED_PROSE_REACH = 3;
+
 /** Words of three or more letters, lower-cased: a name's words checked against the prose. */
 const proseWords = (text: string): string[] =>
     (text.toLowerCase().match(/\p{L}+/gu) ?? []).filter((w) => w.length >= MIN_CHECKED_WORD);
@@ -4158,6 +4177,8 @@ export function consolidate(
     loads: ReadonlySet<string> = new Set(),
     /** Headings' names by letters (`headingSpellings`): the spacing a table name's text layer lost. */
     spellings: HeadingSpellings = { names: new Map(), vocabulary: new Set() },
+    /** The page of each heading `prose` is keyed by (`headedProsePages`). */
+    prosePages: ReadonlyMap<string, number> = new Map(),
 ): Entity[] {
     const richness = (e: Entity): number => JSON.stringify(e.fields).length;
     const entities = withShortenedRowsJoined(withoutMixedCaptionGear(read, loads));
@@ -4229,6 +4250,25 @@ export function consolidate(
         merged.push(head);
     }
 
+    // A variant named with its group's label ("Lamp Small") is described
+    // where a heading prints the variant's own name ("Small") nearby — a
+    // heading no document of the book is named for.
+    const named = new Set(merged.map((m) => nameKey(String(m.fields["name"]))));
+    const labelledProse = (e: Entity): string | undefined => {
+        const words = String(e.fields["name"]).trim().split(/\s+/u);
+        for (let k = 1; k < words.length; k += 1) {
+            const key = nameKey(words.slice(k).join(" "));
+            const page = prosePages.get(key);
+            if (
+                page !== undefined &&
+                !named.has(key) &&
+                Math.abs(page - e.provenance.pageIndex) <= LABELLED_PROSE_REACH
+            ) {
+                return prose.get(key);
+            }
+        }
+        return undefined;
+    };
     for (const e of merged) {
         const system = e.fields["system"];
         const key = nameKey(String(e.fields["name"]));
@@ -4245,7 +4285,9 @@ export function consolidate(
         ) {
             e.fields["name"] = titleCase(headed);
         }
-        const html = descriptions.get(key) ?? (e.documentType === "Item" ? prose.get(key) : undefined);
+        const html =
+            descriptions.get(key) ??
+            (e.documentType === "Item" ? (prose.get(key) ?? labelledProse(e)) : undefined);
         if (html !== undefined && isJsonObject(system) && isBlank(system["description"])) {
             system["description"] = { [line]: { value: html, chat: "", summary: "" } };
         }
@@ -4416,6 +4458,7 @@ export function infer(read: IR, log: Logger, target: TargetSchema): InferResult 
         log,
         new Set([...out.usedWith.keys(), ...out.ownEntryAmmunition]),
         headingSpellings(detected),
+        headedProsePages(detected),
     );
     const entities = withoutUngradedCriticals(describeVariantRows(consolidated));
     dropWeaponComponents(entities);
