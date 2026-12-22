@@ -1308,7 +1308,7 @@ describe("npc statblocks", () => {
         ]);
     });
 
-    it("describes a variant named with its group's label where a nearby heading prints the variant's name", () => {
+    it("describes variants named with their group's label where nearby headings print the variants' names", () => {
         let ordinal = 0;
         const item = (name: string, pageIndex: number): Entity => ({
             blockId: `b${ordinal}`,
@@ -1324,17 +1324,23 @@ describe("npc statblocks", () => {
             ["small", "<p>A small lamp burns for an hour on a thimble of oil.</p>"],
             ["wick", "<p>A wick is a twist of cord that draws the oil up to the flame.</p>"],
             ["dim", "<p>A dim glow, far from here, that names no lamp of this table.</p>"],
+            ["large", "<p>A large lamp burns through the night on a cup of oil.</p>"],
+            ["glow", "<p>A glow is the light a lamp casts on the walls of a room.</p>"],
         ]);
         const pages = new Map([
             ["small", 10],
             ["wick", 11],
             ["dim", 40],
+            ["large", 11],
+            ["glow", 12],
         ]);
         const entities = [
             item("Lamp Small", 12),
+            item("Lamp Large", 12),
             item("Oil Wick", 12),
             item("Wick", 11),
             item("Lamp Dim", 12),
+            item("Oil Glow", 12),
         ];
         const merged = consolidate(
             entities,
@@ -1353,6 +1359,11 @@ describe("npc statblocks", () => {
         expect(described("Lamp Small")).toEqual({
             dh2: { value: prose.get("small"), chat: "", summary: "" },
         });
+        expect(described("Lamp Large")).toEqual({
+            dh2: { value: prose.get("large"), chat: "", summary: "" },
+        });
+        // A lone name borrows no heading: only a group of variants is read so.
+        expect(described("Oil Glow")).toBeUndefined();
         // A heading with a document of its own describes that document only.
         expect(described("Oil Wick")).toBeUndefined();
         // A heading pages away is another thing's.

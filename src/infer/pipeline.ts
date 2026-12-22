@@ -4250,25 +4250,43 @@ export function consolidate(
         merged.push(head);
     }
 
-    // A variant named with its group's label ("Lamp Small") is described
-    // where a heading prints the variant's own name ("Small") nearby — a
-    // heading no document of the book is named for.
+    // Variants named with their group's label ("Lamp Small", "Lamp Large")
+    // are described where headings nearby print the variants' own names
+    // ("Small", "Large") — headings no document of the book is named for.
+    // A group is two or more items of one pack and page sharing the label,
+    // each finding its own heading: a lone name never borrows a heading.
     const named = new Set(merged.map((m) => nameKey(String(m.fields["name"]))));
-    const labelledProse = (e: Entity): string | undefined => {
+    const candidates = new Map<string, { entity: Entity; html: string }[]>();
+    for (const e of merged) {
+        if (e.documentType !== "Item") {
+            continue;
+        }
         const words = String(e.fields["name"]).trim().split(/\s+/u);
         for (let k = 1; k < words.length; k += 1) {
-            const key = nameKey(words.slice(k).join(" "));
-            const page = prosePages.get(key);
+            const rest = nameKey(words.slice(k).join(" "));
+            const page = prosePages.get(rest);
+            const html = prose.get(rest);
             if (
                 page !== undefined &&
-                !named.has(key) &&
+                html !== undefined &&
+                !named.has(rest) &&
                 Math.abs(page - e.provenance.pageIndex) <= LABELLED_PROSE_REACH
             ) {
-                return prose.get(key);
+                const group = `${e.pack}\u0000${e.provenance.pageIndex}\u0000${nameKey(words.slice(0, k).join(" "))}`;
+                candidates.set(group, [...(candidates.get(group) ?? []), { entity: e, html }]);
+                break;
             }
         }
-        return undefined;
-    };
+    }
+    const labelled = new Map<Entity, string>();
+    for (const members of candidates.values()) {
+        if (members.length >= 2) {
+            for (const { entity, html } of members) {
+                labelled.set(entity, html);
+            }
+        }
+    }
+    const labelledProse = (e: Entity): string | undefined => labelled.get(e);
     for (const e of merged) {
         const system = e.fields["system"];
         const key = nameKey(String(e.fields["name"]));
