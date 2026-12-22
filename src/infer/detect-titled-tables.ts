@@ -1167,9 +1167,22 @@ function headerLabels(row: RawRow): RawRow {
                           (o.x > r.x || (o.x < r.x && Math.abs(o.size - r.size) <= LEAD_LABEL_SIZE)),
                   ),
           );
+    // A label set between two bold ones may measure plain too ("Weight" set
+    // light between bold "Name" and "Cost"): a field's name at the bold
+    // labels' size. Prose beside the table never sits between its labels.
+    const visibleBold = bold.filter((r) => r.text.trim() !== "");
+    const last = Math.max(...visibleBold.map((r) => r.x));
+    const boldSize = Math.max(...visibleBold.map((r) => r.size));
+    const between = (r: IRTextRun): boolean =>
+        r.weight !== "bold" &&
+        r.text.trim() !== "" &&
+        headerRole(r.text) !== null &&
+        r.x > first &&
+        r.x < last &&
+        Math.abs(r.size - boldSize) <= LEAD_LABEL_SIZE;
     return {
         ...row,
-        runs: lead === undefined ? bold : row.runs.filter((r) => r === lead || r.weight === "bold"),
+        runs: row.runs.filter((r) => r === lead || r.weight === "bold" || between(r)),
     };
 }
 

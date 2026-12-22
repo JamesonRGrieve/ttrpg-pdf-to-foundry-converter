@@ -362,6 +362,43 @@ describe("titled tables", () => {
         ]);
     });
 
+    it("keeps a field's name set in the body weight between bold header labels", () => {
+        const prose = Array.from({ length: 6 }, (_, i) =>
+            run("plain running words of the text", 60, 400 - 12 * i),
+        );
+        const ir = irOf([
+            ...prose,
+            run("Table 1-4: Lamps and Wicks", 60, 720, { font: "display" }),
+            run("Name", 60, 704, bold),
+            run("Weight", 160, 704),
+            run("Cost", 240, 704, bold),
+            run("Availability", 320, 704, bold),
+            // A name wrapped over two lines, its weight centred between them.
+            run("Glowing", 60, 690),
+            run("Varies", 160, 684),
+            run("†", 240, 684),
+            run("†", 320, 684),
+            run("Lamp", 60, 678),
+            run("Wick", 60, 660),
+            run("—", 160, 660),
+            run("600", 240, 660),
+            run("Rare", 320, 660),
+            run("Oil", 60, 646),
+            run("1kg", 160, 646),
+            run("20", 240, 646),
+            run("Common", 320, 646),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.headers).toEqual(["Name", "Weight", "Cost", "Availability"]);
+        expect(
+            table?.rows.map((r) => [...r.cells].sort((a, b) => a.colIndex - b.colIndex).map((c) => c.text)),
+        ).toEqual([
+            ["Glowing Lamp", "Varies", "†", "†"],
+            ["Wick", "—", "600", "Rare"],
+            ["Oil", "1kg", "20", "Common"],
+        ]);
+    });
+
     it("reads a table on a page scanned askew, its last column a line's tolerance lower than its first", () => {
         // Every line falls 6 points across 400 points of width.
         const askew = (text: string, x: number, y: number, opts: Partial<IRTextRun> = {}): IRTextRun =>
