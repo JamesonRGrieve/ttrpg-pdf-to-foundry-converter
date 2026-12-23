@@ -2764,24 +2764,37 @@ export function enclosingEntry(entries: readonly Entry[], entry: Entry): Entry |
     );
 }
 
+/** A panel's characteristic values opening a paragraph: figures, bracketed figures, dashes. */
+const PANEL_VALUES = /^(?:\(?\d+\)?|[-–—]+)(?:\s+(?:\(?\d+\)?|[-–—]+))*\s*/u;
+
 /**
  * A statblock's description: its introduction's prose. An introduction whose
- * text opens on the characteristics' label row is the statblock itself (its
- * panel read as the heading's text): the prose is the entry it sits under's
- * ("Wick Hounds (Elite)" over "Wick Hound"), and never the panel.
+ * text opens on the characteristics' label row is the statblock's own
+ * heading, its panel read as its text: the label row and the values after it
+ * are no description, and whatever follows them stays. With nothing after
+ * the panel, the prose is that of the entry it sits under, when that entry's
+ * heading names the creature ("Wick Hounds (Elite)" over "Wick Hound").
  */
 export function introProse(entries: readonly Entry[], intro: Entry | null): string {
     if (intro === null) {
         return "";
     }
-    const first = intro.body.split(/\n\s*\n/u).find((p) => p.trim() !== "") ?? "";
-    if (!isLabelRow(first.trim())) {
+    const paragraphs = intro.body.split(/\n\s*\n/u).filter((p) => p.trim() !== "");
+    if (!isLabelRow((paragraphs[0] ?? "").trim())) {
         return toHtml(intro.body);
     }
+    const rest = [(paragraphs[1] ?? "").trim().replace(PANEL_VALUES, ""), ...paragraphs.slice(2)]
+        .filter((p) => p.trim() !== "")
+        .join("\n\n");
+    if (rest !== "") {
+        return toHtml(rest);
+    }
     const above = enclosingEntry(entries, intro);
-    return above === null || isLabelRow((above.body.split(/\n\s*\n/u)[0] ?? "").trim())
-        ? ""
-        : toHtml(above.body);
+    const names =
+        above !== null &&
+        singularWordsKey(above.heading.text.replace(TRAILING_QUALIFIER, "")) ===
+            singularWordsKey(intro.heading.text.replace(TRAILING_QUALIFIER, ""));
+    return above === null || !names ? "" : toHtml(above.body);
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
