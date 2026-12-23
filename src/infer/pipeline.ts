@@ -2831,11 +2831,15 @@ export function bannerProse(entries: readonly Entry[], banner: Entry): string {
     return withoutFolios(prose);
 }
 
-/** Paragraphs of text, a paragraph of one figure (a page number, not text) and empty ones dropped. */
+/**
+ * Paragraphs of text: a paragraph of one figure (a page number), one with no
+ * word of two letters (a panel's bullet or rule marks, "•", "I") and empty
+ * ones dropped.
+ */
 function withoutFolios(texts: readonly string[]): string {
     return texts
         .flatMap((t) => t.split(/\n\s*\n/u))
-        .filter((p) => p.trim() !== "" && !/^\d+$/u.test(p.trim()))
+        .filter((p) => p.trim() !== "" && !/^\d+$/u.test(p.trim()) && /\p{L}{2}/u.test(p))
         .join("\n\n");
 }
 

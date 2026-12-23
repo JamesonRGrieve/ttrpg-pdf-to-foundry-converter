@@ -5795,6 +5795,12 @@ describe("statblock prose", () => {
 
     it("drops a panel's cell set on after the prose's last sentence", () => {
         expect(proseBeforePanel("The pack runs at dusk. HALF")).toBe("The pack runs at dusk.");
+        // A panel's bullet marks after the prose are no paragraphs of it.
+        const marked = {
+            ...heading("Grey Mire Hound", 71),
+            body: "WS BS S T AG INT PER WP FEL\n\n30 30 30\n\n•\n\n•\n\nI\n\nIts bite festers.",
+        };
+        expect(introProse([marked], marked)).toBe("<p>Its bite festers.</p>");
         expect(proseBeforePanel("The pack runs at dusk. Then the Wick")).toBe(
             "The pack runs at dusk. Then the Wick",
         );
