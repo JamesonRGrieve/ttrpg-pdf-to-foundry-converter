@@ -3030,6 +3030,18 @@ export function unintroducedProse(entries: readonly Entry[], name: string, pageI
     return best === null ? "" : toHtml(withoutFolios([best.prose]));
 }
 
+/**
+ * Whether text sought far from its statblock is prose: at least a few words,
+ * not a stray word or a running head ("An", "Chapter VI:").
+ */
+function isProse(text: string): boolean {
+    return (
+        withoutFolios([text])
+            .split(/\s+/u)
+            .filter((w) => /\p{L}/u.test(w)).length >= PROSE_MIN_WORDS
+    );
+}
+
 /** Fewest words a name holds to be sought anywhere earlier in the book: a one-word name names too much. */
 const FAR_NAME_MIN_WORDS = 2;
 
@@ -3054,7 +3066,7 @@ export function farProse(entries: readonly Entry[], name: string, pageIndex: num
             continue;
         }
         const field = e.fields.find(([label]) => nameKey(label) === key);
-        if (field !== undefined && field[1].trim() !== "") {
+        if (field !== undefined && isProse(field[1])) {
             found = field[1];
             continue;
         }
@@ -3065,7 +3077,7 @@ export function farProse(entries: readonly Entry[], name: string, pageIndex: num
         const epithet =
             e.heading.text.includes(",") && within(keyWords(e.heading.text.split(",")[0] ?? ""), own);
         const prose = proseBeforePanel(e.body);
-        if ((epithet || words.length <= own.length + 1) && prose.trim() !== "") {
+        if ((epithet || words.length <= own.length + 1) && isProse(prose)) {
             found = prose;
         }
     }

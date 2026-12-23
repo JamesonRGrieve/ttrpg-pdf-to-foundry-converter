@@ -5826,6 +5826,9 @@ describe("statblock prose", () => {
             "",
         );
         expect(farProse([{ ...heading("NPC: WICK", 10), body: "A lamp." }], "Wick", 40)).toBe("");
+        // A stray word or a running head is no prose, sought so far.
+        expect(farProse([{ ...far, body: "An" }], "Wick Keeper", 40)).toBe("");
+        expect(farProse([{ ...far, body: "Chapter VI:" }], "Wick Keeper", 40)).toBe("");
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {
