@@ -99,6 +99,7 @@ import {
     splitNumberFromText,
     enclosingEntry,
     introducingEntry,
+    introProse,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5558,6 +5559,24 @@ describe("statblock prose", () => {
         expect(enclosingEntry([outer, inner, far], inner)).toBe(outer);
         expect(enclosingEntry([outer, inner, far], far)).toBeNull();
         expect(enclosingEntry([outer], outer)).toBeNull();
+    });
+
+    it("takes the prose of the entry a statblock's own panel heading sits under, never the panel", () => {
+        const outer = {
+            ...heading("MIRE HOUNDS (ELITE)", 71),
+            body: "Mire hounds stalk the reed beds at dusk.",
+        };
+        const panel = {
+            ...heading("MIRE HOUND", 71),
+            sections: ["MIRE HOUNDS (ELITE)"],
+            body: "WS BS S T AG INT PER WP FEL\n\n43 -- 58 11 40 05 51 60 --",
+        };
+        expect(introProse([outer, panel], panel)).toBe("<p>Mire hounds stalk the reed beds at dusk.</p>");
+        // With nothing above it, the panel is no description either.
+        expect(introProse([panel], panel)).toBe("");
+        // An introduction of prose is the description as before.
+        expect(introProse([outer], outer)).toBe("<p>Mire hounds stalk the reed beds at dusk.</p>");
+        expect(introProse([], null)).toBe("");
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {

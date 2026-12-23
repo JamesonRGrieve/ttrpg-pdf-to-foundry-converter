@@ -2764,6 +2764,26 @@ export function enclosingEntry(entries: readonly Entry[], entry: Entry): Entry |
     );
 }
 
+/**
+ * A statblock's description: its introduction's prose. An introduction whose
+ * text opens on the characteristics' label row is the statblock itself (its
+ * panel read as the heading's text): the prose is the entry it sits under's
+ * ("Wick Hounds (Elite)" over "Wick Hound"), and never the panel.
+ */
+export function introProse(entries: readonly Entry[], intro: Entry | null): string {
+    if (intro === null) {
+        return "";
+    }
+    const first = intro.body.split(/\n\s*\n/u).find((p) => p.trim() !== "") ?? "";
+    if (!isLabelRow(first.trim())) {
+        return toHtml(intro.body);
+    }
+    const above = enclosingEntry(entries, intro);
+    return above === null || isLabelRow((above.body.split(/\n\s*\n/u)[0] ?? "").trim())
+        ? ""
+        : toHtml(above.body);
+}
+
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
 const singularWordsKey = (name: string): string => nameWords(name).map(singularKey).join("");
 
@@ -3116,7 +3136,7 @@ function extractActors(
             // Cited where its statblock is printed; its introduction may
             // begin a page earlier.
             page: out.page(grid.pageIndex),
-            description: intro === null ? "" : toHtml(intro.body),
+            description: introProse(entries, intro),
             system,
         });
         // Bare until `embedNpcItems` finds the document's own copy of each.
