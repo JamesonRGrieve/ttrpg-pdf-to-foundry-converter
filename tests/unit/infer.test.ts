@@ -108,6 +108,7 @@ import {
     proseBeforePanel,
     sameWord,
     bannerProse,
+    farProse,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5804,6 +5805,27 @@ describe("statblock prose", () => {
         expect(proseBeforePanel("The pack runs at dusk. Then the Wick")).toBe(
             "The pack runs at dusk. Then the Wick",
         );
+    });
+
+    it("finds a statblock's prose anywhere before it: a heading naming it whole, or its run-in label", () => {
+        const far = { ...heading("NPC: WICK KEEPER", 10), body: "He trims the lamps." };
+        const cast = {
+            ...heading("THE CAST", 5),
+            fields: [["Wick Keeper", "Keeper of the old lamps."]] as [string, string][],
+            body: "",
+        };
+        const epithet = { ...heading("Wick Keeper, the Lamplighter", 12), body: "He walks at dusk." };
+        const wide = { ...heading("WICK KEEPER OF THE GREAT OIL WARDS", 12), body: "Not him." };
+        expect(farProse([cast], "Wick Keeper", 40)).toBe("<p>Keeper of the old lamps.</p>");
+        expect(farProse([cast, far], "Wick Keeper", 40)).toBe("<p>He trims the lamps.</p>");
+        expect(farProse([cast, far, epithet], "Wick Keeper", 40)).toBe("<p>He walks at dusk.</p>");
+        // A heading with more words than the name and one besides is about something wider.
+        expect(farProse([wide], "Wick Keeper", 40)).toBe("");
+        // Never after the statblock, and never for a one-word name.
+        expect(farProse([{ ...far, heading: { ...far.heading, pageIndex: 41 } }], "Wick Keeper", 40)).toBe(
+            "",
+        );
+        expect(farProse([{ ...heading("NPC: WICK", 10), body: "A lamp." }], "Wick", 40)).toBe("");
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {

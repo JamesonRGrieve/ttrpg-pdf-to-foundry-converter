@@ -3030,6 +3030,48 @@ export function unintroducedProse(entries: readonly Entry[], name: string, pageI
     return best === null ? "" : toHtml(withoutFolios([best.prose]));
 }
 
+/** Fewest words a name holds to be sought anywhere earlier in the book: a one-word name names too much. */
+const FAR_NAME_MIN_WORDS = 2;
+
+/**
+ * The prose of a statblock that nothing near it describes: that of the
+ * nearest heading anywhere before it that names it whole, with at most one
+ * word besides its name or an epithet after a comma ("NPC: WICK KEEPER",
+ * "Wick Keeper, the Lamplighter"), or the text of a run-in label that is its
+ * very name in a list of the cast ("Wick Keeper: …"). An adventure may
+ * describe its cast pages before their profiles. A heading whose text is a
+ * panel, or that carries a tier, is a statblock's own.
+ */
+export function farProse(entries: readonly Entry[], name: string, pageIndex: number): string {
+    const own = keyWords(name);
+    if (own.length < FAR_NAME_MIN_WORDS) {
+        return "";
+    }
+    const key = nameKey(name.replace(TRAILING_QUALIFIER, ""));
+    let found = "";
+    for (const e of entries) {
+        if (e.heading.pageIndex > pageIndex) {
+            continue;
+        }
+        const field = e.fields.find(([label]) => nameKey(label) === key);
+        if (field !== undefined && field[1].trim() !== "") {
+            found = field[1];
+            continue;
+        }
+        if (splitTier(e.heading.text).tier !== null || headingNames(e.heading.text, name) !== "whole") {
+            continue;
+        }
+        const words = keyWords(e.heading.text);
+        const epithet =
+            e.heading.text.includes(",") && within(keyWords(e.heading.text.split(",")[0] ?? ""), own);
+        const prose = proseBeforePanel(e.body);
+        if ((epithet || words.length <= own.length + 1) && prose.trim() !== "") {
+            found = prose;
+        }
+    }
+    return toHtml(withoutFolios([found]));
+}
+
 /** Whether a line opens on a statblock's label row, its values perhaps set on after it. */
 function opensOnLabelRow(line: string): boolean {
     const words = line.trim().split(/\s+/u);
@@ -3447,9 +3489,9 @@ function extractActors(
             // begin a page earlier.
             page: out.page(grid.pageIndex),
             description:
-                intro === null
+                (intro === null
                     ? unintroducedProse(entries, name, grid.pageIndex)
-                    : introProse(entries, intro),
+                    : introProse(entries, intro)) || farProse(entries, name, grid.pageIndex),
             system,
         });
         // Bare until `embedNpcItems` finds the document's own copy of each.
