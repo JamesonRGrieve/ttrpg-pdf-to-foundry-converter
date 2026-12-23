@@ -5716,6 +5716,15 @@ describe("statblock prose", () => {
             "<p>The pack runs at dusk.</p>",
         );
         expect(proseBeforePanel("Glow.\n\nWS BS S T AG INT PER WP FEL 40 30")).toBe("Glow.");
+        // A panel's stray cells after the prose, or an index run on into it, end the prose.
+        expect(proseBeforePanel("The pack runs at dusk.\n\nHALF 4\n\nRNG 30M\n\nIts bite festers.")).toBe(
+            "The pack runs at dusk.",
+        );
+        expect(proseBeforePanel("H\n\nThe pack runs at dusk.")).toBe("H\n\nThe pack runs at dusk.");
+        expect(proseBeforePanel("It hunts. A Lamp (Gear)............ 145 Wick (Gear) ....... 98")).toBe(
+            "It hunts.",
+        );
+        expect(proseBeforePanel("Lamp (Gear)............ 145")).toBe("");
         // One word of the name is a part when it is the name's last.
         expect(
             unintroducedProse(

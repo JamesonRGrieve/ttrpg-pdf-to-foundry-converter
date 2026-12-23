@@ -2944,14 +2944,50 @@ function opensOnLabelRow(line: string): boolean {
     return isLabelRow(words.slice(0, 9).join(" ")) || isLabelRow(words.slice(0, 10).join(" "));
 }
 
+/** Fewest words a paragraph of prose holds when it ends on no sentence's close. */
+const PROSE_MIN_WORDS = 4;
+
+/** Whether a paragraph is a stray fragment of a panel or a running head ("RNG 30M", "H"), not prose. */
+function isFragment(paragraph: string): boolean {
+    const text = paragraph.trim();
+    return text.split(/\s+/u).length < PROSE_MIN_WORDS && !/[.!?:”"’)]$/u.test(text);
+}
+
+/** A run of dot leaders before a page number: an index or contents line. */
+const DOT_LEADER = /\.{4,}\s*\d/u;
+
 /**
- * A body's paragraphs before the first that is a statblock panel's label row:
- * a heading's prose, without a panel printed after it in the same column.
+ * A heading's prose: its body's paragraphs before the first that opens on a
+ * statblock panel's label row, or that is a stray fragment once prose has
+ * begun (a panel's cells or a running head printed after it in the same
+ * column). A paragraph running on into an index's dot-leader lines keeps
+ * only its sentences before them.
  */
 export function proseBeforePanel(body: string): string {
-    const paragraphs = body.split(/\n\s*\n/u);
-    const panel = paragraphs.findIndex((p) => opensOnLabelRow(p.trim().split("\n")[0] ?? ""));
-    return (panel < 0 ? paragraphs : paragraphs.slice(0, panel)).join("\n\n");
+    const kept: string[] = [];
+    for (const paragraph of body.split(/\n\s*\n/u)) {
+        if (
+            opensOnLabelRow(paragraph.trim().split("\n")[0] ?? "") ||
+            (kept.length > 0 && isFragment(paragraph))
+        ) {
+            break;
+        }
+        const leader = DOT_LEADER.exec(paragraph);
+        if (leader === null) {
+            kept.push(paragraph);
+            continue;
+        }
+        const before = paragraph.slice(0, leader.index);
+        const end = Math.max(
+            ...[...before.matchAll(/[.!?][”"’]?(?=\s)/gu)].map((m) => m.index + m[0].length),
+            -1,
+        );
+        if (end > 0) {
+            kept.push(before.slice(0, end));
+        }
+        break;
+    }
+    return kept.join("\n\n");
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
