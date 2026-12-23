@@ -83,10 +83,15 @@ async function systemLoader(root: string | undefined): Promise<Loader> {
     if (root === undefined) {
         return asLoaded;
     }
-    const module = (await import(join(root, "src/module/data/actor/npc-import-migration.ts"))) as Record<
-        string,
-        Migration | undefined
-    >;
+    // A system that has dropped its legacy NPC readers (no release wrote that data) has none to apply.
+    const module = (await import(join(root, "src/module/data/actor/npc-import-migration.ts")).catch(
+        (error: unknown) => {
+            if ((error as { code?: string }).code === "ERR_MODULE_NOT_FOUND") {
+                return {};
+            }
+            throw error;
+        },
+    )) as Record<string, Migration | undefined>;
     const migrations = NPC_MIGRATIONS.map((name) => module[name]).filter(
         (m): m is Migration => m !== undefined,
     );

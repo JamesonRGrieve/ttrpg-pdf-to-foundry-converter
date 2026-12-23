@@ -58,4 +58,26 @@ describe("emit", () => {
         const ids = documents([entity({ ordinal: 0 }), entity({ ordinal: 1 })]).map((d) => d["_id"]);
         expect(new Set(ids).size).toBe(2);
     });
+
+    it("stores an actor's characteristics under the system's full keys, each as a base", () => {
+        const [doc] = documents([
+            entity({
+                fields: {
+                    name: "Ember Hound",
+                    "system.characteristics": { ws: 35, t: 30, inf: 12, wil: 40 },
+                },
+            }),
+        ]);
+        expect((doc?.["system"] as JsonObject)["characteristics"]).toEqual({
+            weaponSkill: { base: 35 },
+            toughness: { base: 30 },
+            influence: { base: 12 },
+            willpower: { base: 40 },
+        });
+        // An item's fields are left as they are.
+        const [item] = documents([
+            entity({ documentType: "Item", fields: { name: "Wick", "system.characteristics": { ws: 5 } } }),
+        ]);
+        expect((item?.["system"] as JsonObject)["characteristics"]).toEqual({ ws: 5 });
+    });
 });

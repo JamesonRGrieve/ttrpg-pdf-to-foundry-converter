@@ -103,6 +103,52 @@ interface BuiltDoc {
     name: string;
 }
 
+/** The system's full characteristic keys, by the short codes inference reads a profile under. */
+const CHARACTERISTIC_KEYS: Readonly<Record<string, string>> = {
+    ws: "weaponSkill",
+    bs: "ballisticSkill",
+    s: "strength",
+    str: "strength",
+    t: "toughness",
+    tgh: "toughness",
+    ag: "agility",
+    int: "intelligence",
+    per: "perception",
+    wp: "willpower",
+    wil: "willpower",
+    fel: "fellowship",
+    inf: "influence",
+};
+
+/**
+ * An actor's characteristics in the shape the system's data model stores:
+ * each under its full key as `{ base: N }`. A profile read as short codes
+ * with bare values (`ws: 35`) would be dropped on import.
+ */
+export function storedCharacteristics(characteristics: JsonValue | undefined): JsonValue | undefined {
+    if (typeof characteristics !== "object" || characteristics === null || Array.isArray(characteristics)) {
+        return characteristics;
+    }
+    return Object.fromEntries(
+        Object.entries(characteristics).map(([key, value]) => [
+            CHARACTERISTIC_KEYS[key.toLowerCase()] ?? key,
+            typeof value === "number" ? { base: value } : value,
+        ]),
+    );
+}
+
+/** Puts an actor document's characteristics into the stored shape (a new `system`; the entity's is shared). */
+function storeCharacteristics(doc: JsonObject): void {
+    const system = doc["system"];
+    if (typeof system !== "object" || system === null || Array.isArray(system)) {
+        return;
+    }
+    const stored = storedCharacteristics(system["characteristics"]);
+    if (stored !== undefined) {
+        doc["system"] = { ...system, characteristics: stored };
+    }
+}
+
 function buildTierAContent(entity: Entity, assetExt: Map<string, string>, cfg: EmitConfig): BuiltDoc {
     const content: JsonObject = {};
     const hashProjection: JsonObject = {};
@@ -118,6 +164,11 @@ function buildTierAContent(entity: Entity, assetExt: Map<string, string>, cfg: E
         setPath(content, path, assetPath(cfg.assetRefPrefix, assetId, ext));
         // Content-address in the hash so the deployment prefix never forks ids.
         setPath(hashProjection, path, `asset:${assetId}`);
+    }
+
+    if (entity.documentType === "Actor") {
+        storeCharacteristics(content);
+        storeCharacteristics(hashProjection);
     }
 
     const rawName = entity.fields["name"];
