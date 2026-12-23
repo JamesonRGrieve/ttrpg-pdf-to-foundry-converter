@@ -2716,6 +2716,11 @@ function rowTexts(row: TableRow, columns: number): string[] {
 /** How many pages before its statblock a creature's own heading and prose may begin. */
 const STATBLOCK_PROSE_REACH = 1;
 /**
+ * How far back a heading reading the statblock's whole name, letter for
+ * letter, may still introduce it: a sidebar page may stand between them.
+ */
+const STATBLOCK_EXACT_REACH = 2;
+/**
  * Share of grid banners ending in one word for it to be their label. Banners
  * carry real names, which may share a last word by chance, so nearly all must.
  */
@@ -2723,7 +2728,8 @@ const GRID_BANNER_WORD_SHARE = 0.8;
 
 /**
  * The prose entry introducing a statblock: the nearest heading of the same
- * name on the statblock's page or just before it. A same-named statblock with
+ * name on the statblock's page or just before it (two pages for the very
+ * same name). A same-named statblock with
  * no such heading (an illustration elsewhere in the book) gets none.
  */
 export function introducingEntry(entries: readonly Entry[], name: string, pageIndex: number): Entry | null {
@@ -2733,12 +2739,12 @@ export function introducingEntry(entries: readonly Entry[], name: string, pageIn
     let near: Entry | null = null;
     for (const e of entries) {
         const p = e.heading.pageIndex;
-        if (p > pageIndex || p < pageIndex - STATBLOCK_PROSE_REACH) {
+        if (p > pageIndex || p < pageIndex - STATBLOCK_EXACT_REACH) {
             continue;
         }
         if (nameKey(e.heading.text) === key) {
             best = e;
-        } else if (singularWordsKey(e.heading.text) === singular) {
+        } else if (p >= pageIndex - STATBLOCK_PROSE_REACH && singularWordsKey(e.heading.text) === singular) {
             near = e;
         }
     }
@@ -2783,8 +2789,9 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     if (!isLabelRow((paragraphs[0] ?? "").trim())) {
         return toHtml(intro.body);
     }
+    // A paragraph of one figure after the panel is a page number, not text.
     const rest = [(paragraphs[1] ?? "").trim().replace(PANEL_VALUES, ""), ...paragraphs.slice(2)]
-        .filter((p) => p.trim() !== "")
+        .filter((p) => p.trim() !== "" && !/^\d+$/u.test(p.trim()))
         .join("\n\n");
     const above = enclosingEntry(entries, intro);
     const names =

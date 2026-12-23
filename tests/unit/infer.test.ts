@@ -5545,6 +5545,15 @@ describe("statblock prose", () => {
         expect(introducingEntry(entries, "Reed King", 71)).toBeNull();
     });
 
+    it("reaches two pages back for the very same name, one for a plural", () => {
+        const exact = heading("MIRE HOUND", 70);
+        expect(introducingEntry([exact], "Mire Hound", 72)).toBe(exact);
+        expect(introducingEntry([exact], "Mire Hound", 73)).toBeNull();
+        const plural = heading("MIRE HOUNDS", 70);
+        expect(introducingEntry([plural], "Mire Hound", 72)).toBeNull();
+        expect(introducingEntry([plural], "Mire Hound", 71)).toBe(plural);
+    });
+
     it("takes a heading setting a word of the name in the plural when none prints it exactly", () => {
         const plural = heading("REED KINGS GUARD", 72);
         expect(introducingEntry([plural], "Reed King Guard", 72)).toBe(plural);
@@ -5591,6 +5600,9 @@ describe("statblock prose", () => {
             "<p>Mire hounds stalk the reed beds at dusk.</p><p>It hunts alone.</p><p>It howls.</p>",
         );
         expect(introProse([trailing], trailing)).toBe("<p>It hunts alone.</p><p>It howls.</p>");
+        // A lone figure after the panel is its page number.
+        const folio = { ...panel, body: "WS BS S T AG INT PER WP FEL\n\n43 -- 58\n\n136" };
+        expect(introProse([folio], folio)).toBe("");
         // An introduction of prose is the description as before.
         expect(introProse([outer], outer)).toBe("<p>Mire hounds stalk the reed beds at dusk.</p>");
         expect(introProse([], null)).toBe("");
