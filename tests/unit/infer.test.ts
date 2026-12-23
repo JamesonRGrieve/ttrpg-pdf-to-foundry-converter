@@ -100,6 +100,7 @@ import {
     enclosingEntry,
     introducingEntry,
     introProse,
+    leadingEntry,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5606,6 +5607,43 @@ describe("statblock prose", () => {
         // An introduction of prose is the description as before.
         expect(introProse([outer], outer)).toBe("<p>Mire hounds stalk the reed beds at dusk.</p>");
         expect(introProse([], null)).toBe("");
+    });
+
+    it("takes the prose of the heading read just before a panel when its words name the creature", () => {
+        const panelOf = (name: string, page = 71) => ({
+            ...heading(name, page),
+            sections: ["DENIZENS OF THE MIRE"],
+            body: "WS BS S T AG INT PER WP FEL\n\n43 -- 58 11 40 05 51 60 --",
+        });
+        const prose = (name: string, page = 71) => ({
+            ...heading(name, page),
+            body: "They stalk the reed beds.",
+        });
+        const section = { ...heading("DENIZENS OF THE MIRE", 71), body: "Many things live here." };
+        const want = "<p>They stalk the reed beds.</p>";
+        // The same name in capitals, a fuller name with its epithet, a part of the name.
+        for (const [above, own] of [
+            ["MIRE HOUND", "Mire Hound"],
+            ["REED KING, LORD OF THE WICK", "Reed King"],
+            ["SOLDIERS OF THE LAMP", "Lamp Soldier of Glow"],
+            ["THE EMBER", "Oil Ember"],
+        ] as const) {
+            const panel = panelOf(own);
+            const entries = [section, prose(above), panel];
+            expect(leadingEntry(entries, panel)).toBe(entries[1]);
+            expect(introProse(entries, panel)).toBe(want);
+        }
+        // A heading naming something else, another statblock, no prose, or too far back gives none.
+        const panel = panelOf("Mire Hound");
+        expect(introProse([section, prose("REED SNARE"), panel], panel)).toBe("");
+        const statblock = {
+            ...prose("MIRE HOUND"),
+            fields: [["Movement", "4/8/12/24"]] as [string, string][],
+        };
+        expect(introProse([section, statblock, panel], panel)).toBe("");
+        expect(introProse([section, { ...prose("MIRE HOUND"), body: "" }, panel], panel)).toBe("");
+        expect(introProse([section, prose("MIRE HOUND", 68), panel], panel)).toBe("");
+        expect(leadingEntry([panel], panel)).toBeNull();
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {

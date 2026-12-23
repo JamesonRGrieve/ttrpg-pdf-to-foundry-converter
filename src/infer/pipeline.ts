@@ -2798,8 +2798,41 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
         above !== null &&
         singularWordsKey(above.heading.text.replace(TRAILING_QUALIFIER, "")) ===
             singularWordsKey(intro.heading.text.replace(TRAILING_QUALIFIER, ""));
-    const prose = above !== null && names ? above.body : "";
+    const leading = names ? null : leadingEntry(entries, intro);
+    const prose = above !== null && names ? above.body : (leading?.body ?? "");
     return toHtml([prose, rest].filter((p) => p.trim() !== "").join("\n\n"));
+}
+
+/** Words joining a name's words that name nothing themselves ("Soldiers of the Reed"). */
+const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
+
+/**
+ * The prose entry read directly before a statblock's own panel heading, on its
+ * page or just before it, whose heading names the creature: every word of one
+ * heading is a word of the other ("WICK HOUND" over "Wick Hound", "WICKS OF THE
+ * LAMP" over "Lamp Wick", "HOUND" over "Mire Hound"). A heading carrying
+ * labelled fields is another statblock, never this one's prose.
+ */
+export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | null {
+    const at = entries.indexOf(panel);
+    const before = at > 0 ? entries[at - 1] : undefined;
+    if (
+        before === undefined ||
+        before.fields.length > 0 ||
+        before.body.trim() === "" ||
+        before.heading.pageIndex < panel.heading.pageIndex - STATBLOCK_PROSE_REACH
+    ) {
+        return null;
+    }
+    const words = (text: string): string[] =>
+        nameWords(text.replace(TRAILING_QUALIFIER, ""))
+            .filter((w) => !JOINING_WORDS.has(w))
+            .map(singularKey);
+    const own = words(panel.heading.text);
+    const heading = words(before.heading.text);
+    const within = (a: readonly string[], b: readonly string[]): boolean =>
+        a.length > 0 && a.every((w) => b.includes(w));
+    return within(own, heading) || within(heading, own) ? before : null;
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
