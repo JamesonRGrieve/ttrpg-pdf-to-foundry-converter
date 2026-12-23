@@ -102,6 +102,7 @@ import {
     introProse,
     leadingEntry,
     tieredPanelEntry,
+    leadingProse,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5653,9 +5654,14 @@ describe("statblock prose", () => {
         const panel = { ...heading("Mire Hound (Elite)", 71), body: label };
         const entries = [prose, panel];
         expect(tieredPanelEntry(entries, "Mire Hound", 71)).toBe(panel);
-        expect(introProse(entries, tieredPanelEntry(entries, "Mire Hound", 71))).toBe(
+        expect(leadingProse(entries, tieredPanelEntry(entries, "Mire Hound", 71))).toBe(
             "<p>It hunts the reed beds.</p>",
         );
+        // The panel's own lines after its values (its notes and rules) are no part of it.
+        const noted = { ...panel, body: `${label}\n\nGlow: it sheds light.` };
+        expect(leadingProse([prose, noted], noted)).toBe("<p>It hunts the reed beds.</p>");
+        expect(leadingProse([noted], noted)).toBe("");
+        expect(leadingProse(entries, null)).toBe("");
         // Not without a tier, not on another page, not when its text is no panel.
         expect(
             tieredPanelEntry(

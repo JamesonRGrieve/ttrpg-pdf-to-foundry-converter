@@ -2824,6 +2824,15 @@ export function tieredPanelEntry(entries: readonly Entry[], name: string, pageIn
     );
 }
 
+/**
+ * The description of a panel nothing else introduces: the prose of the
+ * heading read before it, and none of the panel's own text, whose lines after
+ * the values are the statblock's notes and rules set beside it.
+ */
+export function leadingProse(entries: readonly Entry[], panel: Entry | null): string {
+    return panel === null ? "" : toHtml(leadingEntry(entries, panel)?.body ?? "");
+}
+
 /** Words joining a name's words that name nothing themselves ("Soldiers of the Reed"). */
 const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
 
@@ -3208,7 +3217,10 @@ function extractActors(
             // Cited where its statblock is printed; its introduction may
             // begin a page earlier.
             page: out.page(grid.pageIndex),
-            description: introProse(entries, intro ?? tieredPanelEntry(entries, name, grid.pageIndex)),
+            description:
+                intro === null
+                    ? leadingProse(entries, tieredPanelEntry(entries, name, grid.pageIndex))
+                    : introProse(entries, intro),
             system,
         });
         // Bare until `embedNpcItems` finds the document's own copy of each.
