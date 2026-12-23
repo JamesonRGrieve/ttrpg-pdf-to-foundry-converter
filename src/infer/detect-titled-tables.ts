@@ -1228,7 +1228,7 @@ export function stackedHeader(lines: readonly RawRow[]): { index: number; row: R
         return null;
     }
     const edges = cellEdges(lines.slice(index + 1));
-    const upper = withLabelsAbove(headerLabels(first), lines[index - 1]);
+    const upper = withLabelsAbove(headerLabels(first), lines[index - 1], edges);
     const next = lines[index + 1];
     const wrapped = next === undefined ? null : wrappedLabels(upper, next, lines.slice(index + 2));
     if (wrapped !== null) {
@@ -1266,9 +1266,13 @@ const LABEL_WRAP_FACTOR = 1.5;
  * above it ("Weight per" over "location"): the line directly above, at
  * ordinary leading, all bold, each run set over a label other than the first
  * (a section row above a header starts where its first label does) — each is
- * prefixed to the label it sits over. Returns the header, completed or as it was.
+ * prefixed to the label it sits over. A run of that line set over no label,
+ * in the gap between two, where the lines below start a column (`edges`), is
+ * a label of its own: a one-line label set level with the middle of its
+ * neighbours' two-line labels ("Class" beside "Exotic" over "Weapons").
+ * Returns the header, completed or as it was.
  */
-function withLabelsAbove(header: RawRow, above: RawRow | undefined): RawRow {
+function withLabelsAbove(header: RawRow, above: RawRow | undefined, edges: readonly number[]): RawRow {
     const visible = (runs: readonly IRTextRun[]): IRTextRun[] => runs.filter((r) => r.text.trim().length > 0);
     const labels = visible(header.runs).sort((a, b) => a.x - b.x);
     const runs = visible(above?.runs ?? []);
@@ -1288,16 +1292,31 @@ function withLabelsAbove(header: RawRow, above: RawRow | undefined): RawRow {
                 Math.abs(l.x - r.x) <= COLUMN_EDGE_TOLERANCE || (r.x < l.x + l.width && l.x < r.x + r.width),
         ),
     );
-    if (under.some((i) => i < 1) || new Set(under).size !== under.length) {
+    const between = (r: IRTextRun, i: number): boolean =>
+        under[i] === -1 &&
+        labels.some((l, k) => {
+            const next = labels[k + 1];
+            return next !== undefined && l.x + l.width < r.x && r.x + r.width < next.x;
+        }) &&
+        edges.some((e) => Math.abs(e - r.x) <= COLUMN_EDGE_TOLERANCE);
+    const isOwn = runs.map(between);
+    const own = runs.filter((_, k) => isOwn[k]);
+    const over = under.filter((_, k) => !isOwn[k]);
+    if (over.some((i) => i < 1) || new Set(over).size !== over.length) {
         return header;
     }
-    const prefixes = new Map(under.map((i, k) => [labels[i], runs[k]?.text.trim() ?? ""] as const));
+    const prefixes = new Map(
+        under.flatMap((i, k) => (i < 1 ? [] : [[labels[i], runs[k]?.text.trim() ?? ""] as const])),
+    );
     return {
         ...header,
-        runs: header.runs.map((r) => {
-            const prefix = prefixes.get(r);
-            return prefix === undefined ? r : { ...r, text: `${prefix} ${r.text.trim()}` };
-        }),
+        runs: [
+            ...header.runs.map((r) => {
+                const prefix = prefixes.get(r);
+                return prefix === undefined ? r : { ...r, text: `${prefix} ${r.text.trim()}` };
+            }),
+            ...own.map((r) => ({ ...r, y: header.y })),
+        ].sort((a, b) => a.x - b.x),
     };
 }
 

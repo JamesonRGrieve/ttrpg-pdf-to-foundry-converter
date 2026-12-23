@@ -761,6 +761,38 @@ describe("titled tables", () => {
         ]);
     });
 
+    it("reads a one-line label set level with the middle of its neighbours' two-line labels as a column", () => {
+        const ir = irOf([
+            run("Table 1-9: Lamp Wicks", 60, 714, bold),
+            run("Glow", 60, 700, bold),
+            run("Kind", 130, 694, bold),
+            run("Wicks", 60, 688, bold),
+            run("Reach", 200, 688, bold),
+            run("Cost", 260, 688, bold),
+            run("Ember", 60, 672),
+            run("Small", 129.5, 666.5),
+            run("20m", 200, 666.5),
+            run("10", 260, 666.5),
+            run("Wick", 60, 661),
+            run("Oil Wick", 60, 646),
+            run("Large", 131, 646),
+            run("30m", 200, 646),
+            run("20", 260, 646),
+            run("Lamp", 60, 632),
+            run("Small", 129.8, 626.5),
+            run("10m", 200, 626.5),
+            run("5", 260, 626.5),
+            run("Wick", 60, 621),
+        ]);
+        const [table] = detectTitledTables(ir);
+        expect(table?.headers).toEqual(["Wicks", "Kind", "Reach", "Cost"]);
+        expect(table?.rows.map((r) => r.cells.map((c) => c.text))).toEqual([
+            ["Ember Wick", "Small", "20m", "10"],
+            ["Oil Wick", "Large", "30m", "20"],
+            ["Lamp Wick", "Small", "10m", "5"],
+        ]);
+    });
+
     it("keeps a section row under the header a section row, however close, when its like recurs", () => {
         const ir = irOf([
             run("Table 1-10: Lodgings", 60, 706, bold),
