@@ -105,6 +105,7 @@ import {
     leadingProse,
     headingNames,
     unintroducedProse,
+    proseBeforePanel,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5704,6 +5705,17 @@ describe("statblock prose", () => {
             ),
         ).toBe("");
         expect(unintroducedProse([section], "Mire Hound Pack", 71)).toBe("");
+        // A heading whose text is a panel gives none; prose stops where a panel begins.
+        const panelled = { ...whole, body: "WS BS S T AG INT PER WP FEL\n\n40 30 35 35 30 20 30 30 10" };
+        expect(unintroducedProse([section, panelled], "Mire Hound Pack", 71)).toBe("");
+        const trailing = {
+            ...whole,
+            body: "The pack runs at dusk.\n\nWS BS S T AG INT PER WP FEL\n\n40 30 35",
+        };
+        expect(unintroducedProse([section, trailing], "Mire Hound Pack", 71)).toBe(
+            "<p>The pack runs at dusk.</p>",
+        );
+        expect(proseBeforePanel("Glow.\n\nWS BS S T AG INT PER WP FEL 40 30")).toBe("Glow.");
         // One word of the name is a part when it is the name's last.
         expect(
             unintroducedProse(

@@ -2909,7 +2909,12 @@ export function unintroducedProse(entries: readonly Entry[], name: string, pageI
     let best: { entry: Entry; rank: number } | null = null;
     for (const e of entries) {
         const p = e.heading.pageIndex;
-        if (p > pageIndex || p < pageIndex - STATBLOCK_PROSE_REACH || e.body.trim() === "") {
+        // A heading whose text opens on a panel is a statblock's own: it has no prose.
+        if (
+            p > pageIndex ||
+            p < pageIndex - STATBLOCK_PROSE_REACH ||
+            proseBeforePanel(e.body).trim() === ""
+        ) {
             continue;
         }
         if (splitTier(e.heading.text).tier !== null) {
@@ -2929,7 +2934,24 @@ export function unintroducedProse(entries: readonly Entry[], name: string, pageI
             best = { entry: e, rank };
         }
     }
-    return best === null ? "" : toHtml(withoutFolios([best.entry.body]));
+    return best === null ? "" : toHtml(withoutFolios([proseBeforePanel(best.entry.body)]));
+}
+
+/** Whether a line opens on a statblock's label row, its values perhaps set on after it. */
+function opensOnLabelRow(line: string): boolean {
+    const words = line.trim().split(/\s+/u);
+    // A row of nine labels, or ten with the influence label.
+    return isLabelRow(words.slice(0, 9).join(" ")) || isLabelRow(words.slice(0, 10).join(" "));
+}
+
+/**
+ * A body's paragraphs before the first that is a statblock panel's label row:
+ * a heading's prose, without a panel printed after it in the same column.
+ */
+export function proseBeforePanel(body: string): string {
+    const paragraphs = body.split(/\n\s*\n/u);
+    const panel = paragraphs.findIndex((p) => opensOnLabelRow(p.trim().split("\n")[0] ?? ""));
+    return (panel < 0 ? paragraphs : paragraphs.slice(0, panel)).join("\n\n");
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
