@@ -713,6 +713,10 @@ const emptyType = (): TypeReport => ({
  *   craftsmanship tag, or a printed profile label);
  * - `words`: the same words of two or more in another order (an editor's
  *   "Kind: Subject" form of a caption printed "Subject Kind");
+ * - `group`: the reference names a group and a variant, "Group Name (Variant)",
+ *   where the page prints the variant under a shorter label for the group,
+ *   "Group Variant": the output's words are the group's first words, then the
+ *   variant's; one candidate each way;
  * - `suffix`: the reference name ends with the whole output name (an editor's
  *   prefix such as a faction); the output name must be one candidate only;
  * - `fuzzy`: name keys within a small edit distance (a misread name);
@@ -720,7 +724,7 @@ const emptyType = (): TypeReport => ({
  *   words (a printed prefix the editor dropped: a chapter titled "Order
  *   Lamplighter" kept as "Lamplighter"); one candidate each way.
  */
-export type MatchTier = "exact" | "qualifier" | "words" | "suffix" | "prefix" | "fuzzy";
+export type MatchTier = "exact" | "qualifier" | "words" | "group" | "suffix" | "prefix" | "fuzzy";
 
 /** Levenshtein distance, stopping early once it exceeds `max`. */
 export function editDistance(a: string, b: string, max: number): number {
@@ -748,16 +752,17 @@ export function editDistance(a: string, b: string, max: number): number {
     return prev[b.length] ?? max + 1;
 }
 
-/** A name's words, sorted: the same words in another order name one thing. */
-const wordBag = (name: string): string =>
+/** A name's words, in order, accents and case folded. */
+const nameWords = (name: string): string[] =>
     name
         .normalize("NFD")
         .replace(/\p{M}+/gu, "")
         .toLowerCase()
         .split(/[^\p{L}\p{N}]+/u)
-        .filter((w) => w !== "")
-        .sort()
-        .join(" ");
+        .filter((w) => w !== "");
+
+/** A name's words, sorted: the same words in another order name one thing. */
+const wordBag = (name: string): string => nameWords(name).sort().join(" ");
 
 const unqualified = (name: string): string =>
     nameKey(name.replace(/\([^)]*\)?|\[[^\]]*\]?/gu, " ").replace(/\s+/gu, " "));
@@ -784,6 +789,21 @@ export function matchDocuments(
         }
     }
     const pending = (): string[] => [...ref.keys()].filter((k) => !result.has(k));
+    // Takes each reference's one candidate that no other reference claims.
+    const takeUnique = (candidates: ReadonlyMap<string, string[]>, tier: MatchTier): void => {
+        const claims = new Map<string, number>();
+        for (const hits of candidates.values()) {
+            for (const k of hits) {
+                claims.set(k, (claims.get(k) ?? 0) + 1);
+            }
+        }
+        for (const [key, hits] of candidates) {
+            const only = hits[0];
+            if (hits.length === 1 && only !== undefined && claims.get(only) === 1) {
+                take(key, only, tier);
+            }
+        }
+    };
     // In key order, so which document a loose match takes never depends on
     // the order a module lists them in (its ids, which follow its title).
     const free = (type: string): string[] =>
@@ -805,6 +825,30 @@ export function matchDocuments(
             take(key, hit, "words");
         }
     }
+    // `group`: "Group Name (Variant)" printed "Group Variant".
+    const grouped = new Map<string, string[]>();
+    for (const key of pending()) {
+        const m = /^(.*\S)\s*\(([^()]+)\)$/u.exec(String(ref.get(key)?.["name"] ?? ""));
+        const group = nameWords(m?.[1] ?? "");
+        const variant = nameWords(m?.[2] ?? "");
+        if (group.length < 2 || variant.length === 0) {
+            continue;
+        }
+        grouped.set(
+            key,
+            free(typeOf(key)).filter((k) => {
+                const got = nameWords(String(out.get(k)?.["name"] ?? ""));
+                const lead = got.length - variant.length;
+                return (
+                    lead >= 1 &&
+                    lead < group.length &&
+                    variant.every((w, i) => got[lead + i] === w) &&
+                    got.slice(0, lead).every((w, i) => group[i] === w)
+                );
+            }),
+        );
+    }
+    takeUnique(grouped, "group");
     for (const key of pending()) {
         const want = nameKey(String(ref.get(key)?.["name"] ?? ""));
         const hits = free(typeOf(key)).filter((k) => {
@@ -842,40 +886,24 @@ export function matchDocuments(
     // The reverse of `suffix`, last: the output name ends with the reference's
     // whole name in whole words — a printed prefix the editor dropped. One
     // candidate each way.
-    const words = (name: string): string[] =>
-        name
-            .normalize("NFD")
-            .replace(/\p{M}+/gu, "")
-            .toLowerCase()
-            .split(/[^\p{L}\p{N}]+/u)
-            .filter((w) => w !== "");
     const endsWithWords = (long: string[], short: string[]): boolean =>
         short.length > 0 &&
         long.length > short.length &&
         short.every((w, i) => long[long.length - short.length + i] === w);
     const prefixed = new Map<string, string[]>();
     for (const key of pending()) {
-        const want = words(String(ref.get(key)?.["name"] ?? ""));
+        const want = nameWords(String(ref.get(key)?.["name"] ?? ""));
         if (want.join("").length < 4) {
             continue;
         }
         prefixed.set(
             key,
-            free(typeOf(key)).filter((k) => endsWithWords(words(String(out.get(k)?.["name"] ?? "")), want)),
+            free(typeOf(key)).filter((k) =>
+                endsWithWords(nameWords(String(out.get(k)?.["name"] ?? "")), want),
+            ),
         );
     }
-    const claims = new Map<string, number>();
-    for (const hits of prefixed.values()) {
-        for (const k of hits) {
-            claims.set(k, (claims.get(k) ?? 0) + 1);
-        }
-    }
-    for (const [key, hits] of prefixed) {
-        const only = hits[0];
-        if (hits.length === 1 && only !== undefined && claims.get(only) === 1) {
-            take(key, only, "prefix");
-        }
-    }
+    takeUnique(prefixed, "prefix");
     return result;
 }
 

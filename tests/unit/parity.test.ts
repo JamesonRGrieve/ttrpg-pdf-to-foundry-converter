@@ -282,6 +282,33 @@ describe("scoreBook", () => {
         expect(p.types["RollTable"]?.tiers).toEqual({ words: 1 });
     });
 
+    it("matches a variant printed under a shorter label for its group, one candidate each way", () => {
+        const p = scoreBook(
+            [
+                { name: "Lamp Systems (Large)", type: "gear", system: {} },
+                { name: "Lamp Systems (Small Hand)", type: "gear", system: {} },
+                // Two groups start with one label: neither takes the output.
+                { name: "Wick Kit (Oil)", type: "gear", system: {} },
+                { name: "Wick Kit Set (Oil)", type: "gear", system: {} },
+                // The label must be the group's first words.
+                { name: "Glow Ember Set (Bright)", type: "gear", system: {} },
+            ],
+            [
+                { name: "Lamp Large", type: "gear", system: {} },
+                { name: "Lamp Small Hand", type: "gear", system: {} },
+                { name: "Wick Oil", type: "gear", system: {} },
+                { name: "Ember Bright", type: "gear", system: {} },
+            ],
+            "dh2",
+        );
+        expect(p.types["gear"]?.tiers).toEqual({ group: 2 });
+        expect(p.types["gear"]?.missing).toEqual([
+            "Wick Kit (Oil)",
+            "Wick Kit Set (Oil)",
+            "Glow Ember Set (Bright)",
+        ]);
+    });
+
     it("compares a leaf the output leaves out at the schema's initial value", () => {
         const p = scoreBook(
             [{ name: "Club", type: "weapon", system: { type: "primitive" } }],
