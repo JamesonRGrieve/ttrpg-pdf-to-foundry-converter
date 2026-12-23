@@ -5587,7 +5587,10 @@ describe("statblock prose", () => {
             ...panel,
             body: "WS BS S T AG INT PER WP FEL\n\n(8) 43 -- 58 It hunts alone.\n\nIt howls.",
         };
-        expect(introProse([outer, trailing], trailing)).toBe("<p>It hunts alone.</p><p>It howls.</p>");
+        expect(introProse([outer, trailing], trailing)).toBe(
+            "<p>Mire hounds stalk the reed beds at dusk.</p><p>It hunts alone.</p><p>It howls.</p>",
+        );
+        expect(introProse([trailing], trailing)).toBe("<p>It hunts alone.</p><p>It howls.</p>");
         // An introduction of prose is the description as before.
         expect(introProse([outer], outer)).toBe("<p>Mire hounds stalk the reed beds at dusk.</p>");
         expect(introProse([], null)).toBe("");

@@ -2771,9 +2771,9 @@ const PANEL_VALUES = /^(?:\(?\d+\)?|[-–—]+)(?:\s+(?:\(?\d+\)?|[-–—]+))*\
  * A statblock's description: its introduction's prose. An introduction whose
  * text opens on the characteristics' label row is the statblock's own
  * heading, its panel read as its text: the label row and the values after it
- * are no description, and whatever follows them stays. With nothing after
- * the panel, the prose is that of the entry it sits under, when that entry's
- * heading names the creature ("Wick Hounds (Elite)" over "Wick Hound").
+ * are no description, and whatever follows them stays, after the prose of
+ * the entry it sits under when that entry's heading names the creature
+ * ("Wick Hounds (Elite)" over "Wick Hound").
  */
 export function introProse(entries: readonly Entry[], intro: Entry | null): string {
     if (intro === null) {
@@ -2786,15 +2786,13 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     const rest = [(paragraphs[1] ?? "").trim().replace(PANEL_VALUES, ""), ...paragraphs.slice(2)]
         .filter((p) => p.trim() !== "")
         .join("\n\n");
-    if (rest !== "") {
-        return toHtml(rest);
-    }
     const above = enclosingEntry(entries, intro);
     const names =
         above !== null &&
         singularWordsKey(above.heading.text.replace(TRAILING_QUALIFIER, "")) ===
             singularWordsKey(intro.heading.text.replace(TRAILING_QUALIFIER, ""));
-    return above === null || !names ? "" : toHtml(above.body);
+    const prose = above !== null && names ? above.body : "";
+    return toHtml([prose, rest].filter((p) => p.trim() !== "").join("\n\n"));
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
