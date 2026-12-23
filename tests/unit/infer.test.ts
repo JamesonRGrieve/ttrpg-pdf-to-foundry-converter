@@ -2051,6 +2051,17 @@ describe("entry typing", () => {
             ["Effect", "A spark leaps."],
         ]);
         expect(entryItem(printed, "psychicPower").variantized["effect"]).toBe("<p>A spark leaps.</p>");
+        // A power whose text is all under a `Description` label, with no prose
+        // of its own, has that text as its description and its effect.
+        const fields: [string, string][] = [
+            ["Threshold", "8"],
+            ["Description", "A spark leaps."],
+        ];
+        const described = entry("SPARK", fields, [], "");
+        expect(entryItem(described, "psychicPower").variantized["effect"]).toBe("<p>A spark leaps.</p>");
+        expect(entryItem(described, "psychicPower").description).toBe("<p>A spark leaps.</p>");
+        // With prose of its own, the prose is its text as before.
+        expect(entryItem(entry("SPARK", fields), "psychicPower").variantized["effect"]).toBe("<p>Prose.</p>");
         expect(entryType(entry("CLIMB (AGILITY)", [["Aptitudes", "Agility"]]))).toBe("skill");
         // A line printing no aptitudes: the characteristic in the heading, under a section of skills.
         expect(entryType(entry("CLIMB (AGILITY)", [], ["Lamps", "Skill Descriptions"]))).toBe("skill");

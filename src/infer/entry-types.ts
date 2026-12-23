@@ -1564,8 +1564,9 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
             if (attackType !== undefined) {
                 system["attackType"] = attackType.toLowerCase();
             }
-            // A power printing no `Effect` field states its effect as its text.
-            const effect = text("effect");
+            // A power printing no `Effect` field states its effect as its text:
+            // its prose, or, with none, its `Description` field.
+            const effect = text("effect") ?? (entry.body.trim() === "" ? text("description") : undefined);
             variantized["effect"] = effect === undefined ? html : toHtml(effect);
             break;
         }
@@ -1780,8 +1781,12 @@ export function entryItem(entry: Entry, type: ItemType): EntryItem {
         system["removal"] = toHtml(treatment);
         system["nature"] = "harmful";
     }
-    // A "Description:" field opens the description (a medal's look).
-    const printed = type === "medal" ? text("description") : undefined;
+    // A "Description:" field opens the description (a medal's look), and is
+    // the whole of a power's text when it prints no prose of its own.
+    const printed =
+        type === "medal" || (type === "psychicPower" && entry.body.trim() === "")
+            ? text("description")
+            : undefined;
     const description = printed === undefined ? html : toHtml([printed, entry.body].join("\n\n"));
     return { type, name: cleanName(name), description, system, variantized, nested };
 }
