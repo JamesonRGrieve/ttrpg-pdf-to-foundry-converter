@@ -5629,6 +5629,7 @@ describe("statblock prose", () => {
             ["REED KING, LORD OF THE WICK", "Reed King"],
             ["SOLDIERS OF THE LAMP", "Lamp Soldier of Glow"],
             ["THE EMBER", "Oil Ember"],
+            ["REED KING, LORD OF THE WICK", "Old Reed King"],
         ] as const) {
             const panel = panelOf(own);
             const entries = [section, prose(above), panel];
@@ -5646,6 +5647,9 @@ describe("statblock prose", () => {
         expect(introProse([section, { ...prose("MIRE HOUND"), body: "" }, panel], panel)).toBe("");
         expect(introProse([section, prose("MIRE HOUND", 68), panel], panel)).toBe("");
         expect(leadingEntry([panel], panel)).toBeNull();
+        // A lone figure closing the borrowed prose is its page number.
+        const folio = { ...prose("MIRE HOUND"), body: "They stalk the reed beds.\n\n2" };
+        expect(introProse([section, folio, panel], panel)).toBe(want);
     });
 
     it("finds a statblock's own heading set with its tier when its text opens on the panel", () => {

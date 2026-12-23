@@ -2789,18 +2789,26 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     if (!isLabelRow((paragraphs[0] ?? "").trim())) {
         return toHtml(intro.body);
     }
-    // A paragraph of one figure after the panel is a page number, not text.
-    const rest = [(paragraphs[1] ?? "").trim().replace(PANEL_VALUES, ""), ...paragraphs.slice(2)]
-        .filter((p) => p.trim() !== "" && !/^\d+$/u.test(p.trim()))
-        .join("\n\n");
+    const rest = withoutFolios([
+        (paragraphs[1] ?? "").trim().replace(PANEL_VALUES, ""),
+        ...paragraphs.slice(2),
+    ]);
     const above = enclosingEntry(entries, intro);
     const names =
         above !== null &&
         singularWordsKey(above.heading.text.replace(TRAILING_QUALIFIER, "")) ===
             singularWordsKey(intro.heading.text.replace(TRAILING_QUALIFIER, ""));
     const leading = names ? null : leadingEntry(entries, intro);
-    const prose = above !== null && names ? above.body : (leading?.body ?? "");
+    const prose = withoutFolios([above !== null && names ? above.body : (leading?.body ?? "")]);
     return toHtml([prose, rest].filter((p) => p.trim() !== "").join("\n\n"));
+}
+
+/** Paragraphs of text, a paragraph of one figure (a page number, not text) and empty ones dropped. */
+function withoutFolios(texts: readonly string[]): string {
+    return texts
+        .flatMap((t) => t.split(/\n\s*\n/u))
+        .filter((p) => p.trim() !== "" && !/^\d+$/u.test(p.trim()))
+        .join("\n\n");
 }
 
 /**
@@ -2830,7 +2838,7 @@ export function tieredPanelEntry(entries: readonly Entry[], name: string, pageIn
  * the values are the statblock's notes and rules set beside it.
  */
 export function leadingProse(entries: readonly Entry[], panel: Entry | null): string {
-    return panel === null ? "" : toHtml(leadingEntry(entries, panel)?.body ?? "");
+    return panel === null ? "" : toHtml(withoutFolios([leadingEntry(entries, panel)?.body ?? ""]));
 }
 
 /** Words joining a name's words that name nothing themselves ("Soldiers of the Reed"). */
@@ -2840,8 +2848,10 @@ const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
  * The prose entry read directly before a statblock's own panel heading, on its
  * page or just before it, whose heading names the creature: every word of one
  * heading is a word of the other ("WICK HOUND" over "Wick Hound", "WICKS OF THE
- * LAMP" over "Lamp Wick", "HOUND" over "Mire Hound"). A heading carrying
- * labelled fields is another statblock, never this one's prose.
+ * LAMP" over "Lamp Wick", "HOUND" over "Mire Hound"), or every word of the
+ * name a heading sets before an epithet is one of the statblock's ("WICK,
+ * KEEPER OF THE LAMP" over "Old Wick"). A heading carrying labelled fields is
+ * another statblock, never this one's prose.
  */
 export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | null {
     const at = entries.indexOf(panel);
@@ -2860,9 +2870,11 @@ export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | n
             .map(singularKey);
     const own = words(panel.heading.text);
     const heading = words(before.heading.text);
+    // A heading may set an epithet off with a comma after the name ("Wick, Keeper of the Lamp").
+    const named = words(before.heading.text.split(",")[0] ?? "");
     const within = (a: readonly string[], b: readonly string[]): boolean =>
         a.length > 0 && a.every((w) => b.includes(w));
-    return within(own, heading) || within(heading, own) ? before : null;
+    return within(own, heading) || within(heading, own) || within(named, own) ? before : null;
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
