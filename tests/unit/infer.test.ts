@@ -5721,6 +5721,20 @@ describe("statblock prose", () => {
             "The pack runs at dusk.",
         );
         expect(proseBeforePanel("H\n\nThe pack runs at dusk.")).toBe("H\n\nThe pack runs at dusk.");
+        // A quotation's attribution is prose; a running head or letters set apart are not.
+        expect(proseBeforePanel("“Mind the wick.”\n\n-Oil, Lamp Keeper\n\nThe pack runs at dusk.")).toBe(
+            "“Mind the wick.”\n\n-Oil, Lamp Keeper\n\nThe pack runs at dusk.",
+        );
+        expect(proseBeforePanel("The pack runs at dusk.\n\nCHAPTER IV: THE MIRE AND H\n\nIt hunts.")).toBe(
+            "The pack runs at dusk.",
+        );
+        expect(proseBeforePanel("The pack runs at dusk.\n\nHALF 3 Mi r e H o u n d")).toBe(
+            "The pack runs at dusk.",
+        );
+        // A paragraph broken mid-sentence by a column stays.
+        expect(proseBeforePanel("The pack runs at dusk and hunts in the\n\nreeds by night.")).toBe(
+            "The pack runs at dusk and hunts in the\n\nreeds by night.",
+        );
         expect(proseBeforePanel("It hunts. A Lamp (Gear)............ 145 Wick (Gear) ....... 98")).toBe(
             "It hunts.",
         );

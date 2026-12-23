@@ -2947,10 +2947,20 @@ function opensOnLabelRow(line: string): boolean {
 /** Fewest words a paragraph of prose holds when it ends on no sentence's close. */
 const PROSE_MIN_WORDS = 4;
 
-/** Whether a paragraph is a stray fragment of a panel or a running head ("RNG 30M", "H"), not prose. */
+/**
+ * Whether a paragraph is a stray fragment of a panel or a running head, not
+ * prose: it ends on no sentence's close, is no quotation's attribution
+ * ("-Name, Title"), and is either short ("RNG 30M") or set mostly in capitals
+ * or letters spaced apart ("CHAPTER XII: NPCS AND H", "HALF 3 Se n T I n e l").
+ */
 function isFragment(paragraph: string): boolean {
     const text = paragraph.trim();
-    return text.split(/\s+/u).length < PROSE_MIN_WORDS && !/[.!?:”"’)]$/u.test(text);
+    if (/[.!?:”"’)]$/u.test(text) || /^[-–—]/u.test(text)) {
+        return false;
+    }
+    const words = text.split(/\s+/u);
+    const stray = words.filter((w) => w.length <= 2 || w === w.toUpperCase()).length;
+    return words.length < PROSE_MIN_WORDS || stray * 2 > words.length;
 }
 
 /** A run of dot leaders before a page number: an index or contents line. */
