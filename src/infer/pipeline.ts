@@ -2864,17 +2864,72 @@ export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | n
     ) {
         return null;
     }
-    const words = (text: string): string[] =>
-        nameWords(text.replace(TRAILING_QUALIFIER, ""))
-            .filter((w) => !JOINING_WORDS.has(w))
-            .map(singularKey);
-    const own = words(panel.heading.text);
-    const heading = words(before.heading.text);
-    // A heading may set an epithet off with a comma after the name ("Wick, Keeper of the Lamp").
-    const named = words(before.heading.text.split(",")[0] ?? "");
-    const within = (a: readonly string[], b: readonly string[]): boolean =>
-        a.length > 0 && a.every((w) => b.includes(w));
-    return within(own, heading) || within(heading, own) || within(named, own) ? before : null;
+    return headingNames(before.heading.text, panel.heading.text) === null ? null : before;
+}
+
+/** A name's words, each without a plural ending, its closing note and joining words aside. */
+const keyWords = (text: string): string[] =>
+    nameWords(text.replace(TRAILING_QUALIFIER, ""))
+        .filter((w) => !JOINING_WORDS.has(w))
+        .map(singularKey);
+
+/** Whether every word of `a` is a word of `b`. */
+const within = (a: readonly string[], b: readonly string[]): boolean =>
+    a.length > 0 && a.every((w) => b.includes(w));
+
+/**
+ * Whether a heading names a creature, and how fully: "whole" when it holds
+ * every word of the name, or its name set before an epithet's comma is all
+ * of the creature's words ("WICK, KEEPER OF THE LAMP" for "Old Wick"); "part"
+ * when its words are some of the name's ("HOUNDS" for "Mire Hound"); null
+ * when it names something else.
+ */
+export function headingNames(heading: string, name: string): "whole" | "part" | null {
+    const own = keyWords(name);
+    const words = keyWords(heading);
+    const epithet = heading.includes(",") && within(keyWords(heading.split(",")[0] ?? ""), own);
+    if (within(own, words) || epithet) {
+        return "whole";
+    }
+    return within(words, own) ? "part" : null;
+}
+
+/**
+ * The prose of a statblock nothing introduces: that of the heading read
+ * before its own tiered panel heading, or else of the nearest heading on its
+ * page or just before it that names the creature, one naming it whole before
+ * one naming a part of it (two of its words, or its last). A heading carrying a tier is a statblock's own,
+ * whose text is its panel and notes, not prose.
+ */
+export function unintroducedProse(entries: readonly Entry[], name: string, pageIndex: number): string {
+    const leading = leadingProse(entries, tieredPanelEntry(entries, name, pageIndex));
+    if (leading !== "") {
+        return leading;
+    }
+    let best: { entry: Entry; rank: number } | null = null;
+    for (const e of entries) {
+        const p = e.heading.pageIndex;
+        if (p > pageIndex || p < pageIndex - STATBLOCK_PROSE_REACH || e.body.trim() === "") {
+            continue;
+        }
+        if (splitTier(e.heading.text).tier !== null) {
+            continue;
+        }
+        const names = headingNames(e.heading.text, name);
+        // A part is two words of the name or its last ("HOUNDS" for "Mire Hound"),
+        // not one word it shares with a section's title ("THE MIRE").
+        const words = keyWords(e.heading.text);
+        const part = names === "part" && (words.length > 1 || words.includes(keyWords(name).at(-1) ?? ""));
+        // A whole naming outranks a part; a later page, then a later heading, the nearer.
+        const rank = names === "whole" ? 2 : part ? 1 : 0;
+        if (
+            rank > 0 &&
+            (best === null || rank > best.rank || (rank === best.rank && p >= best.entry.heading.pageIndex))
+        ) {
+            best = { entry: e, rank };
+        }
+    }
+    return best === null ? "" : toHtml(withoutFolios([best.entry.body]));
 }
 
 /** A name's words, each without a plural ending, run together: plural-blind matching. */
@@ -3231,7 +3286,7 @@ function extractActors(
             page: out.page(grid.pageIndex),
             description:
                 intro === null
-                    ? leadingProse(entries, tieredPanelEntry(entries, name, grid.pageIndex))
+                    ? unintroducedProse(entries, name, grid.pageIndex)
                     : introProse(entries, intro),
             system,
         });

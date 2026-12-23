@@ -103,6 +103,8 @@ import {
     leadingEntry,
     tieredPanelEntry,
     leadingProse,
+    headingNames,
+    unintroducedProse,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5676,6 +5678,40 @@ describe("statblock prose", () => {
         ).toBeNull();
         expect(tieredPanelEntry(entries, "Mire Hound", 72)).toBeNull();
         expect(tieredPanelEntry([prose, { ...panel, body: "It howls." }], "Mire Hound", 71)).toBeNull();
+    });
+
+    it("gives a statblock nothing introduces the prose of a heading naming it on its page", () => {
+        expect(headingNames("LAMP KEEPER OF THE OIL WARDS", "Lamp Keeper")).toBe("whole");
+        expect(headingNames("WICK, KEEPER OF THE LAMP", "Old Wick")).toBe("whole");
+        expect(headingNames("MIRE HOUNDS", "Mire Hound Pack")).toBe("part");
+        expect(headingNames("REED SNARES", "Mire Hound")).toBeNull();
+        const section = { ...heading("THE MIRE", 71), body: "Fog lies on the water." };
+        const part = { ...heading("MIRE HOUNDS", 71), body: "They hunt in packs." };
+        const whole = { ...heading("GREY MIRE HOUND PACK", 71), body: "The pack runs at dusk.\n\n71" };
+        const tiered = { ...heading("Mire Hound Pack (Troop)", 71), body: "Its bite festers." };
+        expect(unintroducedProse([section, part], "Mire Hound Pack", 71)).toBe("<p>They hunt in packs.</p>");
+        // A heading naming it whole wins, its page number dropped; a statblock's own tiered heading is no prose.
+        expect(unintroducedProse([section, whole, part], "Mire Hound Pack", 71)).toBe(
+            "<p>The pack runs at dusk.</p>",
+        );
+        expect(unintroducedProse([section, tiered], "Mire Hound Pack", 71)).toBe("");
+        // Out of reach, or naming nothing of it, gives none.
+        expect(
+            unintroducedProse(
+                [{ ...part, heading: { ...part.heading, pageIndex: 68 } }],
+                "Mire Hound Pack",
+                71,
+            ),
+        ).toBe("");
+        expect(unintroducedProse([section], "Mire Hound Pack", 71)).toBe("");
+        // One word of the name is a part when it is the name's last.
+        expect(
+            unintroducedProse(
+                [{ ...part, heading: { ...part.heading, text: "PACKS" } }],
+                "Mire Hound Pack",
+                71,
+            ),
+        ).toBe("<p>They hunt in packs.</p>");
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {
