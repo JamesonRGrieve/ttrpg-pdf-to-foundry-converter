@@ -106,6 +106,8 @@ import {
     headingNames,
     unintroducedProse,
     proseBeforePanel,
+    sameWord,
+    bannerProse,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5747,6 +5749,55 @@ describe("statblock prose", () => {
                 71,
             ),
         ).toBe("<p>They hunt in packs.</p>");
+    });
+
+    it("reads a long word with one letter misprinted, added, dropped or swapped as the same word", () => {
+        expect(sameWord("lantern", "lanttern")).toBe(true);
+        expect(sameWord("lantern", "lantrn")).toBe(true);
+        expect(sameWord("lantern", "lantren")).toBe(true);
+        expect(sameWord("lantern", "lentern")).toBe(true);
+        expect(sameWord("lantern", "lattern")).toBe(true);
+        expect(sameWord("lantern", "lentren")).toBe(false);
+        expect(sameWord("wick", "wack")).toBe(false);
+        expect(headingNames("REED LANTTERN KEEPER", "Reed Lantern Keeper")).toBe("whole");
+    });
+
+    it("takes the prose before a statblock's own panel heading that names it whole", () => {
+        const prose = { ...heading("THE WICK", 40), body: "It burns low." };
+        const panel = {
+            ...heading("OLD LAMP (THE WICK) PROFILE", 40),
+            fields: [["Skills", "None"]] as [string, string][],
+            body: "WS BS S T AG INT PER WP FEL\n\n30 30 30",
+        };
+        expect(unintroducedProse([prose, panel], "Old Lamp (The Wick)", 40)).toBe("<p>It burns low.</p>");
+    });
+
+    it("gives a banner with no text of its own the prose after it, a smaller name none", () => {
+        const banner = { ...heading("Old Lamp", 40), body: "" };
+        banner.heading = { ...banner.heading, size: 30 };
+        const epithet = { ...heading("KEEPER OF THE OIL", 40), body: "" };
+        const panel = {
+            ...heading("Old Lamp Profile", 40),
+            fields: [["Skills", "None"]] as [string, string][],
+            body: "Ws 30",
+        };
+        const beast = { ...heading("WICK HOUND", 40), body: "" };
+        beast.heading = { ...beast.heading, size: 18 };
+        const history = { ...heading("HISTORY", 40), body: "The lamp was lit long ago." };
+        const next = { ...heading("Reed King", 41), body: "" };
+        next.heading = { ...next.heading, size: 30 };
+        const after = { ...heading("HISTORY", 41), body: "The reeds remember." };
+        const all = [banner, epithet, panel, beast, history, next, after];
+        expect(introProse(all, banner)).toBe("<p>The lamp was lit long ago.</p>");
+        expect(introProse(all, beast)).toBe("");
+        expect(bannerProse(all, next)).toBe("The reeds remember.");
+    });
+
+    it("drops a panel's cell set on after the prose's last sentence", () => {
+        expect(proseBeforePanel("The pack runs at dusk. HALF")).toBe("The pack runs at dusk.");
+        expect(proseBeforePanel("The pack runs at dusk. Then the Wick")).toBe(
+            "The pack runs at dusk. Then the Wick",
+        );
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {

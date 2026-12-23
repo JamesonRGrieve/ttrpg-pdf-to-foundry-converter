@@ -2785,6 +2785,9 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     if (intro === null) {
         return "";
     }
+    if (intro.body.trim() === "") {
+        return toHtml(bannerProse(entries, intro));
+    }
     const paragraphs = intro.body.split(/\n\s*\n/u).filter((p) => p.trim() !== "");
     if (!isLabelRow((paragraphs[0] ?? "").trim())) {
         return toHtml(intro.body);
@@ -2801,6 +2804,31 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     const leading = names ? null : leadingEntry(entries, intro);
     const prose = withoutFolios([above !== null && names ? above.body : (leading?.body ?? "")]);
     return toHtml([prose, rest].filter((p) => p.trim() !== "").join("\n\n"));
+}
+
+/**
+ * The prose under a banner: a heading with no text of its own, set larger
+ * than any other on its page (a name over its epithet, panel and history).
+ * Its prose is that of the headings after it, on its page or the next, up to
+ * one set as large; a heading carrying labelled fields is a panel or a power,
+ * not prose. A smaller heading with no text (a companion's name beside it)
+ * takes none: what follows is its page's banner's.
+ */
+export function bannerProse(entries: readonly Entry[], banner: Entry): string {
+    const page = banner.heading.pageIndex;
+    if (entries.some((e) => e.heading.pageIndex === page && e.heading.size > banner.heading.size)) {
+        return "";
+    }
+    const prose: string[] = [];
+    for (const e of entries.slice(entries.indexOf(banner) + 1)) {
+        if (e.heading.pageIndex > page + STATBLOCK_PROSE_REACH || e.heading.size >= banner.heading.size) {
+            break;
+        }
+        if (e.fields.length === 0) {
+            prose.push(proseBeforePanel(e.body));
+        }
+    }
+    return withoutFolios(prose);
 }
 
 /** Paragraphs of text, a paragraph of one figure (a page number, not text) and empty ones dropped. */
@@ -2873,9 +2901,37 @@ const keyWords = (text: string): string[] =>
         .filter((w) => !JOINING_WORDS.has(w))
         .map(singularKey);
 
-/** Whether every word of `a` is a word of `b`. */
+/** Fewest letters a word holds for one misprinted letter in it to leave it the same word. */
+const MISPRINT_MIN_LETTERS = 5;
+
+/**
+ * Whether two words are the same word, one letter perhaps misprinted, added,
+ * dropped or swapped with its neighbour in a long one ("LANTERN" for
+ * "Lanttern", "LANTREN" for "Lantern"): a heading and the banner over its
+ * panel may spell a name apart.
+ */
+export function sameWord(a: string, b: string): boolean {
+    if (a === b) {
+        return true;
+    }
+    if (Math.min(a.length, b.length) < MISPRINT_MIN_LETTERS || Math.abs(a.length - b.length) > 1) {
+        return false;
+    }
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) {
+        i++;
+    }
+    return (
+        a.slice(i + 1) === b.slice(i + 1) ||
+        a.slice(i + 1) === b.slice(i) ||
+        a.slice(i) === b.slice(i + 1) ||
+        (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2))
+    );
+}
+
+/** Whether every word of `a` is a word of `b`, one letter of a long word perhaps misprinted. */
 const within = (a: readonly string[], b: readonly string[]): boolean =>
-    a.length > 0 && a.every((w) => b.includes(w));
+    a.length > 0 && a.every((w) => b.some((x) => sameWord(w, x)));
 
 /**
  * Whether a heading names a creature, and how fully: "whole" when it holds
@@ -2895,6 +2951,33 @@ export function headingNames(heading: string, name: string): "whole" | "part" | 
 }
 
 /**
+ * Whether a heading naming part of a creature names enough of it: two of its
+ * words or its last ("HOUNDS" for "Mire Hound"), not one word it shares with
+ * a section's title ("THE MIRE").
+ */
+function namesPart(heading: string, name: string): boolean {
+    const words = keyWords(heading);
+    return words.length > 1 || words.includes(keyWords(name).at(-1) ?? "");
+}
+
+/**
+ * Whether the heading read before a creature's own panel heading names it:
+ * whole, by enough of its words, or as the note its name closes on ("THE
+ * WICK" for "Old Lamp (The Wick)").
+ */
+function leadNames(heading: string, name: string): boolean {
+    const names = headingNames(heading, name);
+    const note = TRAILING_QUALIFIER.exec(name)?.[0].replace(/[()]/gu, "") ?? "";
+    const words = keyWords(heading);
+    const noted = keyWords(note);
+    return (
+        names === "whole" ||
+        (names === "part" && namesPart(heading, name)) ||
+        (noted.length > 0 && within(words, noted) && within(noted, words))
+    );
+}
+
+/**
  * The prose of a statblock nothing introduces: that of the heading read
  * before its own tiered panel heading, or else of the nearest heading on its
  * page or just before it that names the creature, one naming it whole before
@@ -2906,35 +2989,41 @@ export function unintroducedProse(entries: readonly Entry[], name: string, pageI
     if (leading !== "") {
         return leading;
     }
-    let best: { entry: Entry; rank: number } | null = null;
+    let best: { entry: Entry; rank: number; prose: string } | null = null;
     for (const e of entries) {
         const p = e.heading.pageIndex;
-        // A heading whose text opens on a panel is a statblock's own: it has no prose.
         if (
             p > pageIndex ||
             p < pageIndex - STATBLOCK_PROSE_REACH ||
-            proseBeforePanel(e.body).trim() === ""
+            splitTier(e.heading.text).tier !== null
         ) {
             continue;
         }
-        if (splitTier(e.heading.text).tier !== null) {
+        const names = headingNames(e.heading.text, name);
+        // A heading whose text opens on a panel is a statblock's own: its prose is
+        // that of the heading read before it ("THE WICK" over "LAMP (THE WICK) PROFILE").
+        const own = proseBeforePanel(e.body);
+        const lead = own.trim() === "" && names === "whole" ? leadingEntry(entries, e) : null;
+        const prose =
+            own.trim() !== ""
+                ? own
+                : lead !== null && leadNames(lead.heading.text, name)
+                  ? proseBeforePanel(lead.body)
+                  : "";
+        if (prose.trim() === "") {
             continue;
         }
-        const names = headingNames(e.heading.text, name);
-        // A part is two words of the name or its last ("HOUNDS" for "Mire Hound"),
-        // not one word it shares with a section's title ("THE MIRE").
-        const words = keyWords(e.heading.text);
-        const part = names === "part" && (words.length > 1 || words.includes(keyWords(name).at(-1) ?? ""));
+        const part = names === "part" && namesPart(e.heading.text, name);
         // A whole naming outranks a part; a later page, then a later heading, the nearer.
         const rank = names === "whole" ? 2 : part ? 1 : 0;
         if (
             rank > 0 &&
             (best === null || rank > best.rank || (rank === best.rank && p >= best.entry.heading.pageIndex))
         ) {
-            best = { entry: e, rank };
+            best = { entry: e, rank, prose };
         }
     }
-    return best === null ? "" : toHtml(withoutFolios([proseBeforePanel(best.entry.body)]));
+    return best === null ? "" : toHtml(withoutFolios([best.prose]));
 }
 
 /** Whether a line opens on a statblock's label row, its values perhaps set on after it. */
@@ -2984,7 +3073,8 @@ export function proseBeforePanel(body: string): string {
         }
         const leader = DOT_LEADER.exec(paragraph);
         if (leader === null) {
-            kept.push(paragraph);
+            // A panel's cell set on after the last sentence ("… treasures. HALF") is no prose.
+            kept.push(paragraph.replace(/([.!?][”"’]?)\s+(?:[A-Z\d]+\s*){1,2}$/u, "$1"));
             continue;
         }
         const before = paragraph.slice(0, leader.index);
