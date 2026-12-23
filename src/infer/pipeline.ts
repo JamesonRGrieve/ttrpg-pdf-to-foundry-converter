@@ -2803,6 +2803,27 @@ export function introProse(entries: readonly Entry[], intro: Entry | null): stri
     return toHtml([prose, rest].filter((p) => p.trim() !== "").join("\n\n"));
 }
 
+/**
+ * A statblock's own heading set with its tier ("Wick Hound (Elite)") on its
+ * page, its text opening on the panel's label row: the panel, with nothing
+ * else introducing it, whose prose is the heading read before it.
+ */
+export function tieredPanelEntry(entries: readonly Entry[], name: string, pageIndex: number): Entry | null {
+    const key = nameKey(name);
+    return (
+        entries.findLast((e) => {
+            const { name: bare, tier } = splitTier(e.heading.text);
+            const first = e.body.split(/\n\s*\n/u).find((p) => p.trim() !== "") ?? "";
+            return (
+                e.heading.pageIndex === pageIndex &&
+                tier !== null &&
+                nameKey(bare) === key &&
+                isLabelRow(first.trim())
+            );
+        }) ?? null
+    );
+}
+
 /** Words joining a name's words that name nothing themselves ("Soldiers of the Reed"). */
 const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
 
@@ -3187,7 +3208,7 @@ function extractActors(
             // Cited where its statblock is printed; its introduction may
             // begin a page earlier.
             page: out.page(grid.pageIndex),
-            description: introProse(entries, intro),
+            description: introProse(entries, intro ?? tieredPanelEntry(entries, name, grid.pageIndex)),
             system,
         });
         // Bare until `embedNpcItems` finds the document's own copy of each.

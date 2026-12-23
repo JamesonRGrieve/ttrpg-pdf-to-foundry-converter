@@ -101,6 +101,7 @@ import {
     introducingEntry,
     introProse,
     leadingEntry,
+    tieredPanelEntry,
     isUnmarkedSectionRow,
     keyedByBands,
     epithetEntry,
@@ -5644,6 +5645,27 @@ describe("statblock prose", () => {
         expect(introProse([section, { ...prose("MIRE HOUND"), body: "" }, panel], panel)).toBe("");
         expect(introProse([section, prose("MIRE HOUND", 68), panel], panel)).toBe("");
         expect(leadingEntry([panel], panel)).toBeNull();
+    });
+
+    it("finds a statblock's own heading set with its tier when its text opens on the panel", () => {
+        const label = "WS BS S T AG INT PER WP FEL\n\n43 -- 58 11 40 05 51 60 --";
+        const prose = { ...heading("THE HOUND", 71), body: "It hunts the reed beds." };
+        const panel = { ...heading("Mire Hound (Elite)", 71), body: label };
+        const entries = [prose, panel];
+        expect(tieredPanelEntry(entries, "Mire Hound", 71)).toBe(panel);
+        expect(introProse(entries, tieredPanelEntry(entries, "Mire Hound", 71))).toBe(
+            "<p>It hunts the reed beds.</p>",
+        );
+        // Not without a tier, not on another page, not when its text is no panel.
+        expect(
+            tieredPanelEntry(
+                [prose, { ...panel, heading: { ...panel.heading, text: "Mire Hound" } }],
+                "Mire Hound",
+                71,
+            ),
+        ).toBeNull();
+        expect(tieredPanelEntry(entries, "Mire Hound", 72)).toBeNull();
+        expect(tieredPanelEntry([prose, { ...panel, body: "It howls." }], "Mire Hound", 71)).toBeNull();
     });
 
     it("takes no heading printed after the caption on its page as the statblock's name", () => {
