@@ -3042,7 +3042,12 @@ function isProse(text: string): boolean {
     );
 }
 
-/** Fewest words a name holds to be sought anywhere earlier in the book: a one-word name names too much. */
+/**
+ * Fewest words a name holds to be sought anywhere earlier in the book: a
+ * one-word name names too much, and is sought only under a heading that is
+ * its very name, on its page or the one before (a beast's name heading the
+ * spread its panel closes).
+ */
 const FAR_NAME_MIN_WORDS = 2;
 
 /**
@@ -3056,13 +3061,14 @@ const FAR_NAME_MIN_WORDS = 2;
  */
 export function farProse(entries: readonly Entry[], name: string, pageIndex: number): string {
     const own = keyWords(name);
-    if (own.length < FAR_NAME_MIN_WORDS) {
-        return "";
-    }
+    const short = own.length < FAR_NAME_MIN_WORDS;
     const key = nameKey(name.replace(TRAILING_QUALIFIER, ""));
     let found = "";
     for (const e of entries) {
-        if (e.heading.pageIndex > pageIndex) {
+        if (
+            e.heading.pageIndex > pageIndex ||
+            (short && e.heading.pageIndex < pageIndex - STATBLOCK_PROSE_REACH)
+        ) {
             continue;
         }
         const field = e.fields.find(([label]) => nameKey(label) === key);
@@ -3077,7 +3083,8 @@ export function farProse(entries: readonly Entry[], name: string, pageIndex: num
         const epithet =
             e.heading.text.includes(",") && within(keyWords(e.heading.text.split(",")[0] ?? ""), own);
         const prose = proseBeforePanel(e.body);
-        if ((epithet || words.length <= own.length + 1) && isProse(prose)) {
+        const fits = short ? words.length === own.length : epithet || words.length <= own.length + 1;
+        if (fits && isProse(prose)) {
             found = prose;
         }
     }

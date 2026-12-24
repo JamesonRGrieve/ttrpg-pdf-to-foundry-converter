@@ -5826,6 +5826,11 @@ describe("statblock prose", () => {
             "",
         );
         expect(farProse([{ ...heading("NPC: WICK", 10), body: "A lamp." }], "Wick", 40)).toBe("");
+        // A one-word name: only a heading that is its very name, on its page or the one before.
+        const glow = { ...heading("GLOW", 39), body: "It drifts over the marsh at night." };
+        expect(farProse([glow], "Glow", 40)).toBe("<p>It drifts over the marsh at night.</p>");
+        expect(farProse([{ ...glow, heading: { ...glow.heading, pageIndex: 37 } }], "Glow", 40)).toBe("");
+        expect(farProse([{ ...glow, heading: { ...glow.heading, text: "NPC: GLOW" } }], "Glow", 40)).toBe("");
         // A stray word or a running head is no prose, sought so far.
         expect(farProse([{ ...far, body: "An" }], "Wick Keeper", 40)).toBe("");
         expect(farProse([{ ...far, body: "Chapter VI:" }], "Wick Keeper", 40)).toBe("");
