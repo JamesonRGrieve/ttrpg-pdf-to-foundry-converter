@@ -5665,6 +5665,9 @@ describe("statblock prose", () => {
                 panel,
             ),
         ).toBeNull();
+        // Not where a heading before it names it whole: that heading's prose stays its own.
+        const named = { ...prose("MIRE HOUND", 69), body: "It was first seen in the drowned fields." };
+        expect(leadingEntry([named, section, kind, panel], panel)).toBeNull();
         const lone = panelOf("Hound");
         expect(
             leadingEntry(

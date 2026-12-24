@@ -2878,8 +2878,9 @@ const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
 
 /**
  * The prose entry read directly before a statblock's own panel heading, on its
- * page or just before it, whose heading names the creature, carries its
- * name's last word, or whose prose speaks of it by name: every word of one
+ * page or just before it, whose heading names the creature, or, where no
+ * heading before it names it, carries its name's last word or whose prose
+ * speaks of it by name: every word of one
  * heading is a word of the other ("WICK HOUND" over "Wick Hound", "WICKS OF THE
  * LAMP" over "Lamp Wick", "HOUND" over "Mire Hound"), or every word of the
  * name a heading sets before an epithet is one of the statblock's ("WICK,
@@ -2898,11 +2899,13 @@ export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | n
         return null;
     }
     const name = panel.heading.text;
-    return headingNames(before.heading.text, name) !== null ||
-        headsName(before.heading.text, name) ||
-        proseNames(before.body, name)
-        ? before
-        : null;
+    if (headingNames(before.heading.text, name) !== null) {
+        return before;
+    }
+    // A kind word or a mention points more weakly than a heading naming the
+    // creature anywhere before it, whose prose stays its description.
+    const points = headsName(before.heading.text, name) || proseNames(before.body, name);
+    return points && farProse(entries, name, panel.heading.pageIndex) === "" ? before : null;
 }
 
 /** Fewest words a name holds for its last word, or its words in prose, to point at it. */
