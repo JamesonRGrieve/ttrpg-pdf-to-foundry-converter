@@ -5653,6 +5653,25 @@ describe("statblock prose", () => {
         expect(introProse([section, { ...prose("MIRE HOUND"), body: "" }, panel], panel)).toBe("");
         expect(introProse([section, prose("MIRE HOUND", 68), panel], panel)).toBe("");
         expect(leadingEntry([panel], panel)).toBeNull();
+        // A heading carrying the name's last word, the kind it names, or prose naming it whole, points at it.
+        const kind = { ...prose("HOUNDS OF THE FEN"), body: "They stalk the reed beds." };
+        expect(leadingEntry([section, kind, panel], panel)).toBe(kind);
+        const told = { ...prose("SKULKERS AND SNARES"), body: "The Mire Hounds stalk the reed beds." };
+        expect(leadingEntry([section, told, panel], panel)).toBe(told);
+        // Not by its first word alone, nor by a one-word name.
+        expect(
+            leadingEntry(
+                [section, { ...prose("MIRE LORE"), body: "They stalk the reed beds." }, panel],
+                panel,
+            ),
+        ).toBeNull();
+        const lone = panelOf("Hound");
+        expect(
+            leadingEntry(
+                [section, { ...prose("SKULKERS"), body: "A hound stalks the reed beds." }, lone],
+                lone,
+            ),
+        ).toBeNull();
         // A lone figure closing the borrowed prose is its page number.
         const folio = { ...prose("MIRE HOUND"), body: "They stalk the reed beds.\n\n2" };
         expect(introProse([section, folio, panel], panel)).toBe(want);

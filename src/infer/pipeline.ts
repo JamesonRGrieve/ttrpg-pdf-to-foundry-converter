@@ -2878,7 +2878,8 @@ const JOINING_WORDS = new Set(["the", "of", "a", "an", "and"]);
 
 /**
  * The prose entry read directly before a statblock's own panel heading, on its
- * page or just before it, whose heading names the creature: every word of one
+ * page or just before it, whose heading names the creature, carries its
+ * name's last word, or whose prose speaks of it by name: every word of one
  * heading is a word of the other ("WICK HOUND" over "Wick Hound", "WICKS OF THE
  * LAMP" over "Lamp Wick", "HOUND" over "Mire Hound"), or every word of the
  * name a heading sets before an epithet is one of the statblock's ("WICK,
@@ -2896,7 +2897,39 @@ export function leadingEntry(entries: readonly Entry[], panel: Entry): Entry | n
     ) {
         return null;
     }
-    return headingNames(before.heading.text, panel.heading.text) === null ? null : before;
+    const name = panel.heading.text;
+    return headingNames(before.heading.text, name) !== null ||
+        headsName(before.heading.text, name) ||
+        proseNames(before.body, name)
+        ? before
+        : null;
+}
+
+/** Fewest words a name holds for its last word, or its words in prose, to point at it. */
+const POINTING_NAME_MIN_WORDS = 2;
+
+/**
+ * Whether a heading carries a name's last word, the kind it names ("LAMPS
+ * OF THE MARSH" over "Reed Lamp"): a name of two words or more.
+ */
+function headsName(heading: string, name: string): boolean {
+    const own = keyWords(name);
+    const last = own.at(-1);
+    return (
+        own.length >= POINTING_NAME_MIN_WORDS &&
+        last !== undefined &&
+        keyWords(heading).some((w) => sameWord(w, last))
+    );
+}
+
+/**
+ * Whether prose speaks of a creature by its name: every word of a name of
+ * two words or more among its own ("the Reed Lamps gather at dusk" before
+ * "Reed Lamp").
+ */
+function proseNames(body: string, name: string): boolean {
+    const own = keyWords(name);
+    return own.length >= POINTING_NAME_MIN_WORDS && within(own, keyWords(body));
 }
 
 /** A name's words, each without a plural ending, its closing note and joining words aside. */
