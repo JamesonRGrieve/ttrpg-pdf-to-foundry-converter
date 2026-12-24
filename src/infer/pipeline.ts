@@ -2945,6 +2945,9 @@ const within = (a: readonly string[], b: readonly string[]): boolean =>
  * when it names something else.
  */
 export function headingNames(heading: string, name: string): "whole" | "part" | null {
+    if (spacedSame(heading, name)) {
+        return "whole";
+    }
     const own = keyWords(name);
     const words = keyWords(heading);
     const epithet = heading.includes(",") && within(keyWords(heading.split(",")[0] ?? ""), own);
@@ -2952,6 +2955,15 @@ export function headingNames(heading: string, name: string): "whole" | "part" | 
         return "whole";
     }
     return within(words, own) ? "part" : null;
+}
+
+/**
+ * Whether a heading is a name with its letters set apart in a display face
+ * ("WI CK KE EP ER" for "Wick Keeper"): the same letters once its spaces go.
+ */
+function spacedSame(heading: string, name: string): boolean {
+    const bare = nameKey(name.replace(TRAILING_QUALIFIER, ""));
+    return bare !== "" && nameKey(heading.replace(TRAILING_QUALIFIER, "")) === bare;
 }
 
 /**
@@ -3083,7 +3095,9 @@ export function farProse(entries: readonly Entry[], name: string, pageIndex: num
         const epithet =
             e.heading.text.includes(",") && within(keyWords(e.heading.text.split(",")[0] ?? ""), own);
         const prose = proseBeforePanel(e.body);
-        const fits = short ? words.length === own.length : epithet || words.length <= own.length + 1;
+        const fits =
+            spacedSame(e.heading.text, name) ||
+            (short ? words.length === own.length : epithet || words.length <= own.length + 1);
         if (fits && isProse(prose)) {
             found = prose;
         }

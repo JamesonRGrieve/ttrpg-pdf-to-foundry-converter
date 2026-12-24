@@ -5689,6 +5689,15 @@ describe("statblock prose", () => {
         expect(headingNames("WICK, KEEPER OF THE LAMP", "Old Wick")).toBe("whole");
         expect(headingNames("MIRE HOUNDS", "Mire Hound Pack")).toBe("part");
         expect(headingNames("REED SNARES", "Mire Hound")).toBeNull();
+        // A display face may set a name's letters apart.
+        expect(headingNames("WI CK KE EP ER", "Wick Keeper")).toBe("whole");
+        expect(
+            farProse(
+                [{ ...heading("WI CK K E EP ER", 39), body: "He trims the lamps at dusk." }],
+                "Wick Keeper",
+                40,
+            ),
+        ).toBe("<p>He trims the lamps at dusk.</p>");
         const section = { ...heading("THE MIRE", 71), body: "Fog lies on the water." };
         const part = { ...heading("MIRE HOUNDS", 71), body: "They hunt in packs." };
         const whole = { ...heading("GREY MIRE HOUND PACK", 71), body: "The pack runs at dusk.\n\n71" };
