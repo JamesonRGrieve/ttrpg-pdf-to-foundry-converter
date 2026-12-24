@@ -65,7 +65,11 @@ describe("module packaging", () => {
         ]);
         const manifest = JSON.parse(text(module.files[1]?.contents ?? "")) as Record<string, unknown>;
         expect(manifest["id"]).toBe(module.id);
-        expect(manifest["relationships"]).toEqual({ systems: [{ id: SYSTEM_ID, type: "system" }] });
+        expect(manifest["relationships"]).toEqual({
+            systems: [{ id: SYSTEM_ID, type: "system", compatibility: { verified: "0.5.0" } }],
+        });
+        // A module cannot load on a Foundry generation its system refuses.
+        expect(manifest["compatibility"]).toEqual({ minimum: "14", verified: "14" });
         expect(manifest["packs"]).toEqual([
             expect.objectContaining({
                 name: "dh2-lamps-actors-bestiary",

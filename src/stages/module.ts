@@ -39,8 +39,13 @@ export const SYSTEM_ID: SystemId = "wh40k-rpg";
 
 /** Foundry core generations the module declares support for: each system's own range. */
 const COMPATIBILITY: Readonly<Record<SystemId, { minimum: string; verified: string }>> = {
-    "wh40k-rpg": { minimum: "13", verified: "14" },
+    "wh40k-rpg": { minimum: "14", verified: "14" },
     dnd5e: { minimum: "14", verified: "14" },
+};
+
+/** The release of each system whose data model the packs were checked against, where one was. */
+const SYSTEM_VERIFIED: Readonly<Partial<Record<SystemId, string>>> = {
+    "wh40k-rpg": "0.5.0",
 };
 
 /** Leading characters of the content hash that form the module id. */
@@ -160,6 +165,14 @@ function strings(value: JsonValue, out: string[] = []): string[] {
     return out;
 }
 
+/** The module's tie to its system, naming the system release its packs were checked against. */
+function systemRelationship(system: SystemId): JsonObject {
+    const verified = SYSTEM_VERIFIED[system];
+    return verified === undefined
+        ? { id: system, type: "system" }
+        : { id: system, type: "system", compatibility: { verified } };
+}
+
 export function buildModule(input: ModuleInput): BuiltModule {
     const packs = mergePacks(input.packs);
     // Only the images a document shows ship: a page's background art, or a
@@ -184,7 +197,7 @@ export function buildModule(input: ModuleInput): BuiltModule {
         version: input.provenance.release,
         compatibility: COMPATIBILITY[input.system],
         flags: { [FLAG_SCOPE]: input.provenance },
-        relationships: { systems: [{ id: input.system, type: "system" }] },
+        relationships: { systems: [systemRelationship(input.system)] },
         // Tells the GM when a newer converter release could build this module better.
         esmodules: [UPDATE_CHECK_PATH],
         packs: packs.map((p) => ({
