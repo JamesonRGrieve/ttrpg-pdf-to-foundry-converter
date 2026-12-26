@@ -5773,10 +5773,14 @@ describe("statblock prose", () => {
             "The pack runs at dusk.",
         );
         expect(proseBeforePanel("H\n\nThe pack runs at dusk.")).toBe("H\n\nThe pack runs at dusk.");
-        // The page's foot read into the column, its folio first, ends it too.
+        // The page's foot read into the column after a sentence's close, its folio first, ends it too;
+        // after a sentence left open, the folio goes and the sentence runs on over the page.
         expect(
             proseBeforePanel("The pack runs at dusk.\n\n42 keep the WICK lit, for It hunts.\n\nare DARK."),
         ).toBe("The pack runs at dusk.");
+        expect(proseBeforePanel("The pack runs at\n\n42 dusk by the lamps.\n\nIt hunts.")).toBe(
+            "The pack runs at dusk by the lamps.\n\nIt hunts.",
+        );
         // A quotation's attribution is prose; a running head or letters set apart are not.
         expect(proseBeforePanel("“Mind the wick.”\n\n-Oil, Lamp Keeper\n\nThe pack runs at dusk.")).toBe(
             "“Mind the wick.”\n\n-Oil, Lamp Keeper\n\nThe pack runs at dusk.",

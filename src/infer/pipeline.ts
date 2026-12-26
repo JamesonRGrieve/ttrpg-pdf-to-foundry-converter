@@ -3176,10 +3176,15 @@ function isFragment(paragraph: string): boolean {
 }
 
 /**
- * A paragraph opening on a bare page number and running on into words: the
- * page's foot (its folio and running line) read into the column's last lines.
+ * A paragraph opening on a bare page number and running on into words: a
+ * page's folio read before the words after it. After a sentence's close it is
+ * the page's foot (its running line) read into the column's last lines; after
+ * a sentence left open it is the sentence going on over the page.
  */
-const FOLIO_LED = /^\d{1,4}\s+\p{L}/u;
+const FOLIO_LED = /^\d{1,4}\s+(?=\p{L})/u;
+
+/** Whether a paragraph ends on a sentence's close. */
+const CLOSES = /[.!?:”"’)]$/u;
 
 /** A run of dot leaders before a page number: an index or contents line. */
 const DOT_LEADER = /\.{4,}\s*\d/u;
@@ -3194,9 +3199,17 @@ const DOT_LEADER = /\.{4,}\s*\d/u;
 export function proseBeforePanel(body: string): string {
     const kept: string[] = [];
     for (const paragraph of body.split(/\n\s*\n/u)) {
+        const last = kept.at(-1);
+        if (last !== undefined && FOLIO_LED.test(paragraph.trim())) {
+            if (CLOSES.test(last.trim())) {
+                break;
+            }
+            kept[kept.length - 1] = `${last.trimEnd()} ${paragraph.trim().replace(FOLIO_LED, "")}`;
+            continue;
+        }
         if (
             opensOnLabelRow(paragraph.trim().split("\n")[0] ?? "") ||
-            (kept.length > 0 && (isFragment(paragraph) || FOLIO_LED.test(paragraph.trim())))
+            (kept.length > 0 && isFragment(paragraph))
         ) {
             break;
         }
