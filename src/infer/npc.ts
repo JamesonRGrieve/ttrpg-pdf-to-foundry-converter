@@ -24,7 +24,8 @@ const LABELS: readonly [RegExp, StatField][] = [
     [/\bwounds?\s*:/iu, "wounds"],
     [/\bmovement\s*:/iu, "movement"],
     [/\bthreat(?:\s+rating)?\s*:/iu, "threat"],
-    [/\barmou?r\s*:/iu, "armour"],
+    // The armour label may name the kind of points it gives ("Armour (Machine):").
+    [/\barmou?r\s*(?:\([\p{L}\s]{1,20}\)\s*)?:/iu, "armour"],
     [/\bskills?\s*:/iu, "skills"],
     [/\btalents?\s*:/iu, "talents"],
     [/\btraits?\s*:/iu, "traits"],

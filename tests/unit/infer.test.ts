@@ -961,6 +961,12 @@ describe("npc statblocks", () => {
         expect(splitFields("Talents: Talents: Keen Eye, Steady Hand")).toEqual({
             talents: "Keen Eye, Steady Hand",
         });
+        // An armour label naming its kind of points still opens the armour field.
+        expect(splitFields("Traits: Lantern Armour (Machine): Head 4, Body 4 Gear: Wick")).toEqual({
+            traits: "Lantern",
+            armour: "Head 4, Body 4",
+            gear: "Wick",
+        });
         // Equipment is gear; implants are cybernetics.
         expect(splitFields("Implants: Lamp Eye Equipment: Wick, oil flask")).toEqual({
             cybernetics: "Lamp Eye",
