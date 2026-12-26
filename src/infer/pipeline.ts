@@ -2995,11 +2995,19 @@ export function headingNames(heading: string, name: string): "whole" | "part" | 
 
 /**
  * Whether a heading is a name with its letters set apart in a display face
- * ("WI CK KE EP ER" for "Wick Keeper"): the same letters once its spaces go.
+ * ("WI CK KE EP ER" for "Wick Keeper"), or run together ("the WICKKeeper"):
+ * the same letters once its spaces go. A name of two or more words may follow
+ * one word set apart before it, as a whole-naming heading may carry one more.
  */
 function spacedSame(heading: string, name: string): boolean {
     const bare = nameKey(name.replace(TRAILING_QUALIFIER, ""));
-    return bare !== "" && nameKey(heading.replace(TRAILING_QUALIFIER, "")) === bare;
+    const text = heading.replace(TRAILING_QUALIFIER, "").trim();
+    const key = nameKey(text);
+    if (bare === "" || key === bare) {
+        return bare !== "";
+    }
+    const first = nameKey(text.split(/\s+/u)[0] ?? "");
+    return keyWords(name).length > 1 && first !== "" && first !== key && key === first + bare;
 }
 
 /**

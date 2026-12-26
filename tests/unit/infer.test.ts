@@ -5719,6 +5719,18 @@ describe("statblock prose", () => {
         expect(headingNames("REED SNARES", "Mire Hound")).toBeNull();
         // A display face may set a name's letters apart.
         expect(headingNames("WI CK KE EP ER", "Wick Keeper")).toBe("whole");
+        // Or run its words together, after one word set apart; a one-word name takes no extra word.
+        expect(headingNames("the WICKof the LAMPS", "Wick of the Lamps")).toBe("whole");
+        expect(headingNames("the LAMPKEEPER", "Lamp Keeper")).toBe("whole");
+        expect(headingNames("OLD WICKKEEPER", "Keeper")).not.toBe("whole");
+        expect(headingNames("the LAMPKEEPER of", "Lamp Keeper")).not.toBe("whole");
+        expect(
+            farProse(
+                [{ ...heading("the WICKof the LAMPS", 39), body: "He trims the lamps at dusk." }],
+                "Wick of the Lamps",
+                40,
+            ),
+        ).toBe("<p>He trims the lamps at dusk.</p>");
         expect(
             farProse(
                 [{ ...heading("WI CK K E EP ER", 39), body: "He trims the lamps at dusk." }],
