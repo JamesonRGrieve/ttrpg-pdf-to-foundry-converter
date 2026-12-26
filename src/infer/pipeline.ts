@@ -3175,6 +3175,12 @@ function isFragment(paragraph: string): boolean {
     return words.length < PROSE_MIN_WORDS || stray * 2 > words.length;
 }
 
+/**
+ * A paragraph opening on a bare page number and running on into words: the
+ * page's foot (its folio and running line) read into the column's last lines.
+ */
+const FOLIO_LED = /^\d{1,4}\s+\p{L}/u;
+
 /** A run of dot leaders before a page number: an index or contents line. */
 const DOT_LEADER = /\.{4,}\s*\d/u;
 
@@ -3190,7 +3196,7 @@ export function proseBeforePanel(body: string): string {
     for (const paragraph of body.split(/\n\s*\n/u)) {
         if (
             opensOnLabelRow(paragraph.trim().split("\n")[0] ?? "") ||
-            (kept.length > 0 && isFragment(paragraph))
+            (kept.length > 0 && (isFragment(paragraph) || FOLIO_LED.test(paragraph.trim())))
         ) {
             break;
         }
